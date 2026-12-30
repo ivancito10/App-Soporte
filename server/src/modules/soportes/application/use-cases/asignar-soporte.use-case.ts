@@ -17,12 +17,14 @@ export class AsignarSoporteUseCase {
     const asignacion = await this.soporteRepository.asignarSoporteTransaccional(idOperador, dto);
     const idSoporte = Number(dto.idTecnico ?? dto.id_soporte);
 
-    try {
-      if (idSoporte) {
-        await this.notificationService.enviarNotificacion(
+    const codigo = asignacion.codigoTicket || `#${asignacion.idSolicitud ?? dto.idSolicitud}`;
+
+    if (idSoporte) {
+      void this.notificationService
+        .enviarNotificacion(
           idSoporte,
           'Nuevo Ticket Asignado',
-          `Te asignaron el ticket ${asignacion.codigoTicket || `#${asignacion.idSolicitud ?? dto.idSolicitud}`}. Cambia al modo TÉCNICO para atenderlo.`,
+          `Te asignaron el ticket ${codigo}. Cambia al modo TÉCNICO para atenderlo.`,
           {
             idAsignacion: String(asignacion.idAsignacion ?? asignacion.id ?? ''),
             idSolicitud: String(asignacion.idSolicitud ?? dto.idSolicitud ?? ''),
@@ -30,10 +32,29 @@ export class AsignarSoporteUseCase {
             rolDestino: 'TECNICO',
             tipoNotificacion: 'ASIGNACION_TECNICO',
           }
-        );
-      }
-    } catch (error) {
-      console.error('Asignación exitosa, pero falló la notificación:', error);
+        )
+        .catch((error) => {
+          console.warn('Asignación exitosa, pero falló la notificación al técnico en segundo plano:', error);
+        });
+    }
+
+    if (asignacion?.idUsuario && !asignacion?.esManual && Number(asignacion.idUsuario) !== idSoporte) {
+      void this.notificationService
+        .enviarNotificacion(
+          Number(asignacion.idUsuario),
+          'Ticket Asignado',
+          `Tu solicitud ${codigo} ya fue asignada a un técnico de soporte.`,
+          {
+            idAsignacion: String(asignacion.idAsignacion ?? asignacion.id ?? ''),
+            idSolicitud: String(asignacion.idSolicitud ?? dto.idSolicitud ?? ''),
+            codigoTicket: String(asignacion.codigoTicket ?? ''),
+            rolDestino: 'USUARIO',
+            tipoNotificacion: 'ASIGNACION_USUARIO',
+          }
+        )
+        .catch((error) => {
+          console.warn('Asignación exitosa, pero falló la notificación al usuario en segundo plano:', error);
+        });
     }
 
     return {

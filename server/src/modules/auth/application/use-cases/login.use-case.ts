@@ -33,7 +33,7 @@ export class LoginUseCase {
         let rolesSoporte: string[] = [];
         try {
             const result = await this.dataSource.query(
-                `SELECT rol_soporte FROM administracion.soportes_usuarios_roles WHERE id_usuario = $1 AND estado = true`,
+                `SELECT rol_soporte FROM soporte.soportes_usuarios_roles WHERE id_usuario = $1 AND estado = true`,
                 [user.id]
             );
             if (result && result.length > 0) {

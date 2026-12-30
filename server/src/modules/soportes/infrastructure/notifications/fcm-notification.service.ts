@@ -95,29 +95,59 @@ export class FcmNotificationService implements NotificationServicePort {
         android: {
           priority: 'high',
           notification: {
-            channelId: 'default',
-            sound: 'default',
+            channelId: 'alertas_soporte_v2',
+            sound: 'soporte',
             priority: 'max',
             defaultVibrateTimings: true,
+          },
+        },
+        apns: {
+          headers: {
+            'apns-priority': '10',
+          },
+          payload: {
+            aps: {
+              sound: 'soporte.mp3',
+              badge: 1,
+            },
           },
         },
         data: dataPayload || {},
         tokens: deviceTokens,
       };
 
-      const response = await getMessaging().sendEachForMulticast(payload);
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(new Error('Tiempo de espera agotado (4s) al conectar con Firebase FCM.'));
+          }, 4000);
+        });
 
-      this.logger.log(
-        `Notificación Push enviada (${response.successCount} exitosas, ${response.failureCount} fallidas): "${mensaje}"`,
-      );
+        const response = await Promise.race([
+          getMessaging().sendEachForMulticast(payload),
+          timeoutPromise,
+        ]);
 
-      if (response.failureCount > 0) {
-        this.logger.warn(`Fallaron ${response.failureCount} notificaciones hacia ${JSON.stringify(destino)}.`);
+        this.logger.log(
+          `Notificación Push enviada (${response.successCount} exitosas, ${response.failureCount} fallidas): "${mensaje}"`,
+        );
+
+        if (response.failureCount > 0) {
+          this.logger.warn(`Fallaron ${response.failureCount} notificaciones hacia ${JSON.stringify(destino)}.`);
+        }
+
+        return response.successCount > 0;
+      } catch (fcmError: any) {
+        this.logger.warn(
+          `Notificación Push FCM omitida (sin salida a internet o timeout) para ${JSON.stringify(destino)}: ${fcmError?.message || fcmError}`,
+        );
+        return false;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
       }
-
-      return response.successCount > 0;
     } catch (error: any) {
-      this.logger.error(`Error enviando notificación Push: ${error.message}`);
+      this.logger.warn(`Error general enviando notificación Push: ${error?.message || error}`);
       return false;
     }
   }
@@ -125,7 +155,7 @@ export class FcmNotificationService implements NotificationServicePort {
   async listarNotificaciones(idUsuario: number) {
     const notificaciones = await this.dataSource.query(
       `SELECT id, titulo, mensaje, datos, leida, creado_en
-       FROM administracion.soporte_notificaciones
+       FROM soporte.soporte_notificaciones
        WHERE id_usuario = $1
          AND leida = false
        ORDER BY creado_en DESC
@@ -141,7 +171,7 @@ export class FcmNotificationService implements NotificationServicePort {
 
   async marcarNotificacionLeida(idUsuario: number, idNotificacion: number) {
     const [notificacion] = await this.dataSource.query(
-      `UPDATE administracion.soporte_notificaciones
+      `UPDATE soporte.soporte_notificaciones
        SET leida = true, leida_en = COALESCE(leida_en, NOW())
        WHERE id = $1 AND id_usuario = $2
        RETURNING id, leida, leida_en`,
@@ -152,7 +182,7 @@ export class FcmNotificationService implements NotificationServicePort {
 
   async marcarTodasLeidas(idUsuario: number) {
     const resultado = await this.dataSource.query(
-      `UPDATE administracion.soporte_notificaciones
+      `UPDATE soporte.soporte_notificaciones
        SET leida = true, leida_en = COALESCE(leida_en, NOW())
        WHERE id_usuario = $1 AND leida = false
        RETURNING id`,
@@ -169,7 +199,7 @@ export class FcmNotificationService implements NotificationServicePort {
   ) {
     try {
       await this.dataSource.query(
-        `INSERT INTO administracion.soporte_notificaciones
+        `INSERT INTO soporte.soporte_notificaciones
           (id_usuario, titulo, mensaje, datos)
          VALUES ($1, $2, $3, $4::jsonb)`,
         [idUsuario, titulo, mensaje, JSON.stringify(datos ?? {})],

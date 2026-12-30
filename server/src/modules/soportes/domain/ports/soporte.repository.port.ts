@@ -80,5 +80,19 @@ export abstract class SoporteRepositoryPort {
 
   abstract obtenerCalificacionSolicitud(idSolicitud: number, idUsuario: number): Promise<any>;
 
-  abstract calificarTecnico(idSolicitud: number, idUsuario: number, calificacion: 'MUY_BIEN' | 'BIEN' | 'MAL'): Promise<any>;
+  abstract calificarTecnico(
+    idSolicitud: number,
+    idUsuario: number,
+    calificacion: 'MUY_BIEN' | 'BIEN' | 'MAL',
+    comentario?: string | null,
+  ): Promise<any>;
+
+  abstract obtenerReporteSoportesConcluidos(
+    rol: string,
+    idUsuario: number,
+    fechaInicio?: string,
+    fechaFin?: string,
+  ): Promise<any[]>;
+
+  abstract obtenerNombreUsuarioPorId(idUsuario: number): Promise<string>;
 }

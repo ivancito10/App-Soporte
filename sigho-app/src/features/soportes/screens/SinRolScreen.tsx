@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { theme } from '../../../core/theme/theme';
 import { AppIcon } from '../../../core/components/AppIcon';
+import { OndaInstitucional } from '../../../core/components/OndaInstitucional';
 import { obtenerItem, eliminarItem } from '../../../core/utils/storage';
 
 interface SinRolScreenProps {
@@ -83,13 +84,8 @@ export const SinRolScreen = ({ onLogout, onVerificar }: SinRolScreenProps) => {
                         <AppIcon name="logout" size={18} color="#ffffff" />
                     </TouchableOpacity>
                 </View>
-
-                <Image
-                    source={require('../../../../assets/ondas-superiores.png')}
-                    style={styles.headerBottomWave}
-                    resizeMode="stretch"
-                />
             </View>
+            <OndaInstitucional posicion="arriba" />
 
             {/* CONTENIDO CENTRAL */}
             <View style={[styles.contentWrapper, esEscritorio && { maxWidth: 540, alignSelf: 'center', width: '100%' }]}>
@@ -145,20 +141,14 @@ export const SinRolScreen = ({ onLogout, onVerificar }: SinRolScreenProps) => {
                         onPress={manejarCerrarSesion}
                         activeOpacity={0.8}
                     >
-                        <AppIcon name="logout" size={16} color="#dc2626" />
+                        <AppIcon name="logout" size={16} color="#B8324B" />
                         <Text style={styles.exitButtonText}>Cerrar Sesión</Text>
                     </TouchableOpacity>
                 </View>
             </View>
 
-            {/* Ondas celestes decorativas en la base */}
-            <View style={styles.bottomWavesWrapper} pointerEvents="none">
-                <Image
-                    source={require('../../../../assets/ondas-inferiores.png')}
-                    style={styles.bottomWavesImg}
-                    resizeMode="stretch"
-                />
-            </View>
+            {/* Onda azul institucional en la base */}
+            <OndaInstitucional posicion="abajo" />
         </View>
     );
 };
@@ -169,9 +159,9 @@ const styles = StyleSheet.create({
         backgroundColor: '#f8fafc',
     },
     topHeader: {
-        backgroundColor: '#164a96',
+        backgroundColor: theme.colors.headerBg,
         paddingTop: Platform.OS === 'web' ? 14 : 36,
-        paddingBottom: 0,
+        paddingBottom: 6,
         position: 'relative',
     },
     topBarRow: {
@@ -239,7 +229,7 @@ const styles = StyleSheet.create({
     },
     greeting: {
         fontSize: 14,
-        color: '#64748b',
+        color: '#52647A',
         textAlign: 'center',
         marginBottom: 16,
     },
@@ -258,7 +248,7 @@ const styles = StyleSheet.create({
         lineHeight: 19,
     },
     checkButton: {
-        backgroundColor: '#164a96',
+        backgroundColor: '#173D70',
         paddingVertical: 13,
         paddingHorizontal: 20,
         borderRadius: 10,
@@ -281,7 +271,7 @@ const styles = StyleSheet.create({
         width: '100%',
     },
     exitButtonText: {
-        color: '#dc2626',
+        color: '#B8324B',
         fontWeight: '600',
         fontSize: 14,
     },

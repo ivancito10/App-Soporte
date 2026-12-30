@@ -17,9 +17,12 @@ import { SoporteFcmTokenTypeOrmEntity } from './domain/entities/fcm-token.typeor
 import { NotificationServicePort } from './domain/ports/notification.service.port';
 import { FcmNotificationService } from './infrastructure/notifications/fcm-notification.service';
 import { SolicitudItemTypeOrmEntity } from './domain/entities/solicitud-item.typeorm-entity';
+import { AuthModule } from '../auth/auth.module';
+import { ExcelReportService } from './infrastructure/reports/excel-report.service';
 
 @Module({
     imports: [
+        AuthModule,
         TypeOrmModule.forFeature(
         [
         SoporteAsignacionTypeOrmEntity,
@@ -38,6 +41,7 @@ import { SolicitudItemTypeOrmEntity } from './domain/entities/solicitud-item.typ
         ReasignarSoporteUseCase,
         FinalizarSoporteUseCase,
         ListarBandejasUseCase,
+        ExcelReportService,
         {
             provide: 'SoporteRepositoryPort',
             useClass: PostgresSoporteRepository,

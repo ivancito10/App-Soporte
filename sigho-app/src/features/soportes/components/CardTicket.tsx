@@ -28,9 +28,9 @@ const obtenerEstiloEstado = (estado: string) => {
 
 const obtenerInfoPrioridad = (prioridad?: string) => {
     const p = (prioridad || '').toUpperCase();
-    if (p === 'URGENTE' || p === 'ALTA') return { texto: 'ALTA', dot: '#e74c3c', color: '#c0392b', bg: '#fdecea' };
-    if (p === 'NORMAL' || p === 'MEDIA') return { texto: 'MEDIA', dot: '#e67e22', color: '#d35400', bg: '#fef5e7' };
-    if (p === 'BAJA') return { texto: 'BAJA', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb' };
+    if (p === 'URGENTE' || p === 'ALTA') return { texto: 'ALTA', dot: '#B8324B', color: '#B8324B', bg: '#FEE2E2', border: '#FECACA' };
+    if (p === 'NORMAL' || p === 'MEDIA') return { texto: 'MEDIA', dot: '#e67e22', color: '#d35400', bg: '#fef5e7', border: '#fed7aa' };
+    if (p === 'BAJA') return { texto: 'BAJA', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb', border: '#bfdbfe' };
     return null;
 };
 
@@ -186,7 +186,7 @@ const obtenerTiempoEfectivoTrabajo = (ticket: TicketSoporte) => {
 // Icono circular institucional de soporte
 const IconoSoporteCircular = () => (
     <View style={styles.avatarCircle}>
-        <AppIcon name="laptop" size={20} color="#164a96" />
+        <AppIcon name="laptop" size={20} color="#173D70" />
     </View>
 );
 
@@ -218,7 +218,7 @@ export const CardTicket = ({ ticket, onPress, mostrarTiempoEnVivo = false, ocult
 
                     {/* Pastilla de Prioridad (Punto de color nativo + Texto) */}
                     {infoPrioridad && (
-                        <View style={[styles.softPill, { backgroundColor: infoPrioridad.bg, borderColor: infoPrioridad.color, flexDirection: 'row', alignItems: 'center' }]}>
+                        <View style={[styles.softPill, { backgroundColor: infoPrioridad.bg, borderColor: infoPrioridad.border, flexDirection: 'row', alignItems: 'center' }]}>
                             <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: infoPrioridad.dot, marginRight: 5 }} />
                             <Text style={[styles.softPillText, { color: infoPrioridad.color }]}>
                                 {infoPrioridad.texto}
@@ -303,8 +303,8 @@ export const CardTicket = ({ ticket, onPress, mostrarTiempoEnVivo = false, ocult
                     </View>
                 ) : (
                     <View style={styles.iconRowItem}>
-                        <AppIcon name="clock" size={15} color="#64748b" />
-                        <Text style={[styles.detailRowText, { color: '#64748b', marginLeft: 7 }]}>
+                        <AppIcon name="clock" size={15} color="#52647A" />
+                        <Text style={[styles.detailRowText, { color: '#52647A', marginLeft: 7 }]}>
                             Esperando asignación de técnico
                         </Text>
                     </View>
@@ -472,7 +472,7 @@ const styles = StyleSheet.create({
     },
     ticketIdRight: {
         fontSize: 10.5,
-        color: '#64748b',
+        color: '#52647A',
         fontWeight: '600',
         maxWidth: '54%',
         flexShrink: 1,
@@ -503,7 +503,7 @@ const styles = StyleSheet.create({
     },
     floorSubtitle: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
         fontWeight: '500',
     },
@@ -547,7 +547,7 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     liveTimerValue: {
-        color: '#0f294a',
+        color: '#25364D',
         fontWeight: 'bold',
         fontVariant: ['tabular-nums'],
     },

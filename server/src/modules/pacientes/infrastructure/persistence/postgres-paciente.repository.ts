@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Brackets } from 'typeorm';
 import { DB_CONNECTIONS } from '../../../../config/database.constants';
-import { PacienteRepositoryPort } from '../../domain/ports/paciente.repository.port';
+import {
+  EstadoRentistaPersona,
+  PacienteRepositoryPort,
+} from '../../domain/ports/paciente.repository.port';
 import { Paciente, PacienteInstitucionDetalle } from '../../domain/entities/paciente.entity';
 import { PaginatedResult } from '../../domain/ports/paginated-result.interface';
 // Entidades TypeORM
@@ -129,6 +132,10 @@ export class PostgresPacienteRepository implements PacienteRepositoryPort {
       persona.afiliado ?? true,
       institucionPrincipal,
       instituciones,
+      persona.pApellido || '',
+      persona.sApellido || '',
+      persona.nombres || '',
+      persona.idTipoAsegurado ?? null,
     );
   }
   // =========================================================================
@@ -235,6 +242,69 @@ export class PostgresPacienteRepository implements PacienteRepositoryPort {
       nacionalidad: 'nacional',
       telefono: 0,
       residencia: '',
+    }));
+  }
+
+  // =========================================================================
+  // 5. VERIFICACIÓN POR LOTE DE ESTADO RENTISTA (Titular A / Beneficiario B)
+  // =========================================================================
+  async verificarRentistasPorPersonas(
+    idsPersonas: number[],
+  ): Promise<EstadoRentistaPersona[]> {
+    const idsUnicos = Array.from(
+      new Set(
+        (idsPersonas || [])
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0),
+      ),
+    );
+
+    if (idsUnicos.length === 0) {
+      return [];
+    }
+
+    const sql = `
+      WITH personas_ids AS (
+        SELECT UNNEST($1::int[]) AS id_persona
+      )
+      SELECT
+        p.id_persona AS "idPersona",
+        EXISTS (
+          SELECT 1
+          FROM afiliacion.titular t
+          WHERE t.id_persona = p.id_persona
+            AND COALESCE(t.estado, true) = true
+            AND (t.estado_vigencia IS NULL OR UPPER(TRIM(t.estado_vigencia::text)) NOT IN ('BAJA', 'INACTIVO', 'ANULADO'))
+            AND NULLIF(TRIM(COALESCE(t.tipo_rentista::text, '')), '') IS NOT NULL
+        ) AS "esRentistaA",
+        EXISTS (
+          SELECT 1
+          FROM afiliacion.beneficiario b
+          INNER JOIN afiliacion.titular t ON t.id = b.id_titular
+          WHERE b.id_persona = p.id_persona
+            AND (b.vigencia IS NULL OR UPPER(TRIM(b.vigencia::text)) NOT IN ('BAJA', 'INACTIVO', 'ANULADO'))
+            AND COALESCE(t.estado, true) = true
+            AND (t.estado_vigencia IS NULL OR UPPER(TRIM(t.estado_vigencia::text)) NOT IN ('BAJA', 'INACTIVO', 'ANULADO'))
+            AND NULLIF(TRIM(COALESCE(t.tipo_rentista::text, '')), '') IS NOT NULL
+        ) AS "esRentistaB",
+        (
+          SELECT NULLIF(TRIM(COALESCE(t.tipo_rentista::text, '')), '')
+          FROM afiliacion.titular t
+          WHERE t.id_persona = p.id_persona
+            AND COALESCE(t.estado, true) = true
+            AND NULLIF(TRIM(COALESCE(t.tipo_rentista::text, '')), '') IS NOT NULL
+          ORDER BY t.id DESC
+          LIMIT 1
+        ) AS "tipoRentista"
+      FROM personas_ids p;
+    `;
+
+    const rows: any[] = await this.personaRepo.query(sql, [idsUnicos]);
+    return rows.map((row) => ({
+      idPersona: Number(row.idPersona),
+      esRentistaA: Boolean(row.esRentistaA),
+      esRentistaB: Boolean(row.esRentistaB),
+      tipoRentista: row.tipoRentista ?? null,
     }));
   }
 }

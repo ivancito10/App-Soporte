@@ -25,8 +25,17 @@ export const obtenerCalificacionSoporte = async (idSolicitud: number) => {
     return response.data?.data || null;
 };
 
-export const calificarTecnicoSoporte = async (idSolicitud: number, calificacion: CalificacionTecnico) => {
-    const response = await api.post(`/soportes/solicitud/${idSolicitud}/calificacion`, { calificacion });
+export const calificarTecnicoSoporte = async (
+    idSolicitud: number,
+    calificacion: CalificacionTecnico,
+    comentario?: string | null,
+) => {
+    const comentarioLimpio = typeof comentario === 'string' ? comentario.trim() : '';
+    const payload: { calificacion: CalificacionTecnico; comentario?: string } = { calificacion };
+    if (comentarioLimpio) {
+        payload.comentario = comentarioLimpio;
+    }
+    const response = await api.post(`/soportes/solicitud/${idSolicitud}/calificacion`, payload);
     return response.data?.data || null;
 };
 
@@ -282,4 +291,21 @@ export const crearOpcionTipoSoporte = async (idTipo: number, nombre: string) => 
 export const cambiarEstadoOpcionTipoSoporte = async (idOpcion: number, estado: boolean) => {
     const response = await api.patch(`/soportes/tipos/opciones/${idOpcion}/estado`, { estado });
     return response.data?.datos;
+};
+
+export interface GenerarReporteExcelParams {
+    rol: 'OPERADOR' | 'TECNICO';
+    fechaInicio?: string;
+    fechaFin?: string;
+    etiquetaFiltro?: string;
+}
+
+export const generarEnlaceReporteExcel = async (params: GenerarReporteExcelParams) => {
+    const response = await api.post('/soportes/reporte-excel/enlace', params);
+    const token = String(response.data?.token || '');
+    const filename = String(response.data?.filename || 'reporte-soportes.xlsx');
+    const total = Number(response.data?.total || 0);
+    const baseURL = String(api.defaults.baseURL || '').replace(/\/$/, '');
+    const url = `${baseURL}/soportes/reporte-excel/descargar?token=${encodeURIComponent(token)}`;
+    return { token, filename, total, url };
 };

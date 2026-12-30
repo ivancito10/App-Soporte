@@ -53,13 +53,13 @@ export class PostgresUserAuthRepository implements UserAuthRepositoryPort {
         // 1. Eliminamos registros previos de este mismo token_dispositivo para evitar duplicados
         // o que un celular reciba notificaciones de un usuario anterior que cerró sesión
         await this.db.query(
-            `DELETE FROM administracion.soporte_fcm_tokens WHERE token_dispositivo = $1`,
+            `DELETE FROM soporte.soporte_fcm_tokens WHERE token_dispositivo = $1`,
             [tokenDispositivo],
         );
 
-        // 2. Insertamos el token vinculado al usuario actual en administracion.soporte_fcm_tokens
+        // 2. Insertamos el token vinculado al usuario actual en soporte.soporte_fcm_tokens
         await this.db.query(
-            `INSERT INTO administracion.soporte_fcm_tokens (id_usuario, token_dispositivo, plataforma, created_at)
+            `INSERT INTO soporte.soporte_fcm_tokens (id_usuario, token_dispositivo, plataforma, created_at)
              VALUES ($1, $2, $3, CURRENT_TIMESTAMP)`,
             [idUsuario, tokenDispositivo, plataforma],
         );

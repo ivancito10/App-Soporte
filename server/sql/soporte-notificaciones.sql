@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS administracion.soporte_notificaciones (
+CREATE TABLE IF NOT EXISTS soporte.soporte_notificaciones (
     id BIGSERIAL PRIMARY KEY,
     id_usuario BIGINT NOT NULL,
     titulo VARCHAR(180) NOT NULL,
@@ -10,8 +10,8 @@ CREATE TABLE IF NOT EXISTS administracion.soporte_notificaciones (
 );
 
 CREATE INDEX IF NOT EXISTS idx_soporte_notificaciones_usuario_creado
-    ON administracion.soporte_notificaciones (id_usuario, creado_en DESC);
+    ON soporte.soporte_notificaciones (id_usuario, creado_en DESC);
 
 CREATE INDEX IF NOT EXISTS idx_soporte_notificaciones_usuario_no_leida
-    ON administracion.soporte_notificaciones (id_usuario, leida)
+    ON soporte.soporte_notificaciones (id_usuario, leida)
     WHERE leida = FALSE;

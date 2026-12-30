@@ -22,6 +22,7 @@ import { MenuLateralModal } from '../../../core/components/MenuLateralModal';
 import { AppIcon, NombreIcono } from '../../../core/components/AppIcon';
 import { AppAlert } from '../../../core/components/AlertaGlobalModal';
 import { NotificacionesCampana } from '../../../core/components/NotificacionesCampana';
+import { OndaInstitucional } from '../../../core/components/OndaInstitucional';
 import {
     obtenerUsuariosConRoles,
     asignarRolUsuario,
@@ -98,7 +99,7 @@ const obtenerBadgeRol = (rol?: string): { texto: string; icono: NombreIcono; col
     if (r === 'USUARIO') {
         return { texto: 'USUARIO', icono: 'user', color: '#16a34a', bg: '#dcfce7', border: '#bbf7d0' };
     }
-    return { texto: 'USUARIO NO REGISTRADO', icono: 'lock', color: '#64748b', bg: '#f1f5f9', border: '#e2e8f0' };
+    return { texto: 'USUARIO NO REGISTRADO', icono: 'lock', color: '#52647A', bg: '#f1f5f9', border: '#e2e8f0' };
 };
 
 const obtenerRolesDeUsuario = (item?: UsuarioRolItem | null): string[] => {
@@ -423,7 +424,7 @@ export const GestionRolesScreen = ({
                 {/* Fila principal con avatar circular + Nombre del funcionario */}
                 <View style={styles.cardMainRow}>
                     <View style={styles.userAvatarCircle}>
-                        <AppIcon name="user" size={19} color="#164a96" />
+                        <AppIcon name="user" size={19} color="#173D70" />
                     </View>
                     <View style={{ flex: 1 }}>
                         <Text style={styles.userName}>
@@ -515,13 +516,8 @@ export const GestionRolesScreen = ({
                         </TouchableOpacity>
                     </View>
                 </View>
-
-                <Image
-                    source={require('../../../../assets/ondas-superiores.png')}
-                    style={styles.headerBottomWave}
-                    resizeMode="stretch"
-                />
             </View>
+            <OndaInstitucional posicion="arriba" />
 
                 {/* ENCABEZADO DE SECCIÓN + FILTROS POR ROL + BUSCADOR */}
             <View style={[styles.topSummarySection, esEscritorio && { width: '100%', maxWidth: 912, alignSelf: 'center' }]}>
@@ -567,7 +563,7 @@ export const GestionRolesScreen = ({
                 {/* Buscador en forma de píldora */}
                 <View style={styles.searchPillWrapper}>
                     <View style={{ marginRight: 8 }}>
-                        <AppIcon name="search" size={16} color="#64748b" />
+                        <AppIcon name="search" size={16} color="#52647A" />
                     </View>
                     <TextInput
                         style={styles.searchInput}
@@ -578,7 +574,7 @@ export const GestionRolesScreen = ({
                     />
                     {busqueda.length > 0 && (
                         <TouchableOpacity onPress={() => setBusqueda('')} style={{ padding: 6 }}>
-                            <AppIcon name="close" size={14} color="#64748b" />
+                            <AppIcon name="close" size={14} color="#52647A" />
                         </TouchableOpacity>
                     )}
                 </View>
@@ -637,16 +633,10 @@ export const GestionRolesScreen = ({
                         }
                     />
                 )}
-
-                {/* Ondas celestes decorativas en la base */}
-                <View style={styles.bottomWavesWrapper} pointerEvents="none">
-                    <Image
-                        source={require('../../../../assets/ondas-inferiores.png')}
-                        style={styles.bottomWavesImg}
-                        resizeMode="stretch"
-                    />
-                </View>
             </View>
+
+            {/* ONDA AZUL INFERIOR JUSTO ENCIMA DE LA BARRA DE PESTAÑAS */}
+            <OndaInstitucional posicion="abajo" />
 
             {/* BARRA DE NAVEGACIÓN INFERIOR */}
             <View style={[styles.bottomNavBar, { paddingBottom: paddingBottomNav }]}>
@@ -666,8 +656,8 @@ export const GestionRolesScreen = ({
                     >
                         <AppIcon
                             name="shield"
-                            size={17}
-                            color={tabActivo === 'ASIGNADOS' ? '#ffffff' : '#475569'}
+                            size={20}
+                            color={tabActivo === 'ASIGNADOS' ? '#ffffff' : '#25364D'}
                         />
                         <Text
                             style={[
@@ -690,8 +680,8 @@ export const GestionRolesScreen = ({
                     >
                         <AppIcon
                             name="users"
-                            size={17}
-                            color={tabActivo === 'TODOS' ? '#ffffff' : '#475569'}
+                            size={20}
+                            color={tabActivo === 'TODOS' ? '#ffffff' : '#25364D'}
                         />
                         <Text
                             style={[
@@ -916,13 +906,12 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#f8fafc' },
     centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
-    // CABECERA AZUL CON ONDA CURVA
+    // CABECERA SUPERIOR (se controla desde theme.colors.headerBg en theme.ts)
     topHeader: {
-        backgroundColor: '#164a96',
-        paddingTop: Platform.OS === 'web' ? 18 : 42,
-        paddingBottom: 34,
+        backgroundColor: theme.colors.headerBg,
+        paddingTop: Platform.OS === 'web' ? 16 : 40,
+        paddingBottom: 12,
         position: 'relative',
-        overflow: 'hidden',
     },
     topBarRow: {
         width: '100%',
@@ -958,7 +947,7 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         width: '100%',
-        height: 32,
+        height: 22,
     },
 
     // SECCIÓN DE RESUMEN Y BUSCADOR
@@ -976,7 +965,7 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#1d68d8',
+        backgroundColor: '#173D70',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 12,
@@ -985,7 +974,7 @@ const styles = StyleSheet.create({
     sectionBannerTitle: {
         fontSize: 16.5,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
     },
     sectionBannerSub: {
         fontSize: 12.5,
@@ -1036,7 +1025,7 @@ const styles = StyleSheet.create({
     },
     kpiLabel: {
         fontSize: 11,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
         textAlign: 'center',
         fontWeight: '500',
@@ -1062,14 +1051,14 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         paddingVertical: 8,
         borderRadius: 10,
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
     },
     manageOptionsButtonText: { color: '#1d5bbf', fontSize: 13, fontWeight: '600', marginLeft: 7 },
     optionsModalContent: { width: '100%', maxWidth: 520, maxHeight: '85%', backgroundColor: '#fff', borderRadius: 18, padding: 18 },
-    modalSubtitle: { fontSize: 13, color: '#64748b', marginBottom: 12 },
+    modalSubtitle: { fontSize: 13, color: '#52647A', marginBottom: 12 },
     optionTypesWrap: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8, gap: 7 },
     optionTypePill: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: '#f1f5f9' },
-    optionTypePillActive: { backgroundColor: '#1d5bbf' },
+    optionTypePillActive: { backgroundColor: theme.colors.activeRed },
     optionTypePillText: { color: '#334155', fontSize: 12, fontWeight: '600' },
     addOptionRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
     addOptionInput: { flex: 1, height: 42, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, color: '#1e293b' },
@@ -1122,7 +1111,7 @@ const styles = StyleSheet.create({
     },
     userIdRight: {
         fontSize: 11.5,
-        color: '#64748b',
+        color: '#52647A',
         fontWeight: '600',
     },
     cardMainRow: {
@@ -1148,7 +1137,7 @@ const styles = StyleSheet.create({
     },
     userSub: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
     },
     divider: {
@@ -1220,45 +1209,55 @@ const styles = StyleSheet.create({
     },
     bottomNavBar: {
         backgroundColor: '#ffffff',
-        borderTopWidth: 1,
-        borderTopColor: '#e2e8f0',
-        paddingTop: 8,
-        paddingHorizontal: 14,
+        marginTop: -1,
+        paddingTop: 0,
+        paddingHorizontal: 0,
         elevation: 10,
         shadowColor: '#0f172a',
         shadowOffset: { width: 0, height: -2 },
         shadowOpacity: 0.08,
         shadowRadius: 6,
+        overflow: 'visible',
     },
     bottomNavInner: {
         flexDirection: 'row',
         width: '100%',
-        gap: 10,
+        alignItems: 'flex-end',
     },
     bottomNavTab: {
         flex: 1,
-        paddingVertical: 8,
-        borderRadius: 14,
+        paddingTop: 11,
+        paddingBottom: 9,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: 'transparent',
     },
     bottomNavTabActive: {
-        backgroundColor: '#0f4c9c',
+        backgroundColor: theme.colors.activeRed,
+        marginTop: -8,
+        paddingTop: 14,
+        paddingBottom: 11,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        elevation: 4,
+        shadowColor: theme.colors.activeRed,
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 6,
     },
     bottomNavIcon: {
-        fontSize: 16,
-        color: '#475569',
+        fontSize: 18,
+        color: '#25364D',
         marginBottom: 2,
     },
     bottomNavLabel: {
-        fontSize: 11.5,
-        fontWeight: '600',
-        color: '#475569',
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#25364D',
     },
     bottomNavTextActive: {
         color: '#ffffff',
-        fontWeight: 'bold',
+        fontWeight: '800',
     },
 
     // MODAL

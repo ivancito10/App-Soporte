@@ -1,6 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
 
-@Entity({ schema: 'administracion', name: 'soporte_fcm_tokens' })
+@Entity({ schema: 'soporte', name: 'soporte_fcm_tokens' })
 export class SoporteFcmTokenTypeOrmEntity {
   @PrimaryGeneratedColumn()
   id: number;

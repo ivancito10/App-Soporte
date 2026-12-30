@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { SoporteRepositoryPort } from '../../domain/ports/soporte.repository.port';
@@ -36,7 +36,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   private async asegurarColumnasUbicacionViaje(): Promise<void> {
     if (!this.esquemaUbicacionViaje) {
       this.esquemaUbicacionViaje = this.dataSource.query(`
-        ALTER TABLE administracion.soporte_asignaciones
+        ALTER TABLE soporte.soporte_asignaciones
           ADD COLUMN IF NOT EXISTS fecha_en_camino timestamp NULL,
           ADD COLUMN IF NOT EXISTS latitud_en_camino double precision NULL,
           ADD COLUMN IF NOT EXISTS longitud_en_camino double precision NULL,
@@ -85,7 +85,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       }
 
       const [solicitudConCodigo] = await queryRunner.query(
-        `SELECT codigo_ticket FROM administracion.soporte_solicitudes WHERE id = $1`,
+        `SELECT codigo_ticket FROM soporte.soporte_solicitudes WHERE id = $1`,
         [solicitudGuardada.id],
       );
 
@@ -115,7 +115,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     try {
       const prioridad = normalizarPrioridad(dto.prioridad);
       const [solicitud] = await queryRunner.query(
-        `INSERT INTO administracion.soporte_solicitudes
+        `INSERT INTO soporte.soporte_solicitudes
           (id_usuario, piso, oficina, consultorio, estado, es_manual, solicitante_manual, created_at, updated_at)
          VALUES ($1, $2, $3, $4, 'EN_PROCESO', TRUE, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
          RETURNING id, created_at, codigo_ticket`,
@@ -129,7 +129,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       );
 
       const [item] = await queryRunner.query(
-        `INSERT INTO administracion.soporte_solicitud_items
+        `INSERT INTO soporte.soporte_solicitud_items
           (id_solicitud, id_tipo_soporte, descripcion, created_at)
          VALUES ($1, 1, $2, CURRENT_TIMESTAMP)
          RETURNING id`,
@@ -137,7 +137,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       );
 
       const [asignacion] = await queryRunner.query(
-        `INSERT INTO administracion.soporte_asignaciones
+        `INSERT INTO soporte.soporte_asignaciones
           (id_solicitud_item, id_soporte, id_asignado_por, fecha_asignacion, fecha_inicio, estado, observacion, prioridad)
          VALUES ($1, $2, $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'EN_PROCESO', $3, $4)
          RETURNING id`,
@@ -178,7 +178,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       // Resolvemos primero el id de cabecera si solo enviaron id_solicitud_item
       if (!idSolicitudCabecera && idSolicitudItem) {
         const itemResult = await queryRunner.query(
-          `SELECT id_solicitud FROM administracion.soporte_solicitud_items WHERE id = $1`,
+          `SELECT id_solicitud FROM soporte.soporte_solicitud_items WHERE id = $1`,
           [idSolicitudItem]
         );
         if (!itemResult || itemResult.length === 0) {
@@ -194,8 +194,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       // Bloqueo pesimista a nivel de fila: si dos operadores asignan al mismo tiempo,
       // el segundo espera aquí hasta que el primero haga COMMIT y luego verá el estado actualizado.
       const [solicitudBloqueada] = await queryRunner.query(
-        `SELECT id, codigo_ticket, estado
-         FROM administracion.soporte_solicitudes
+        `SELECT id, id_usuario, codigo_ticket, estado, COALESCE(es_manual, FALSE) as es_manual
+         FROM soporte.soporte_solicitudes
          WHERE id = $1
          FOR UPDATE`,
         [idSolicitudCabecera]
@@ -209,8 +209,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         `SELECT
            a.id,
            COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre_tecnico
-         FROM administracion.soporte_asignaciones a
-         INNER JOIN administracion.soporte_solicitud_items si ON si.id = a.id_solicitud_item
+         FROM soporte.soporte_asignaciones a
+         INNER JOIN soporte.soporte_solicitud_items si ON si.id = a.id_solicitud_item
          LEFT JOIN administracion.users u ON u.id = a.id_soporte
          LEFT JOIN administracion.persona p ON p.id = u.id_persona
          WHERE si.id_solicitud = $1
@@ -234,7 +234,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       // Si desde el frontend nos envían idSolicitud (ej. Ticket #6), buscamos su ítem principal
       if (!idSolicitudItem) {
         const items = await queryRunner.query(
-          `SELECT id FROM administracion.soporte_solicitud_items WHERE id_solicitud = $1 ORDER BY id ASC LIMIT 1`,
+          `SELECT id FROM soporte.soporte_solicitud_items WHERE id_solicitud = $1 ORDER BY id ASC LIMIT 1`,
           [idSolicitudCabecera]
         );
 
@@ -243,7 +243,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         } else {
           // Si por alguna razón el ticket no tenía ítems, creamos uno por defecto para poder asignarlo
           const nuevoItem = await queryRunner.query(
-            `INSERT INTO administracion.soporte_solicitud_items (id_solicitud, id_tipo_soporte, descripcion)
+            `INSERT INTO soporte.soporte_solicitud_items (id_solicitud, id_tipo_soporte, descripcion)
              VALUES ($1, 1, 'Soporte general') RETURNING id`,
             [idSolicitudCabecera]
           );
@@ -254,7 +254,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       const prioridadValida = normalizarPrioridad(dto.prioridad);
 
       const asignacionQuery = `
-        INSERT INTO administracion.soporte_asignaciones 
+        INSERT INTO soporte.soporte_asignaciones 
         (id_solicitud_item, id_soporte, id_asignado_por, fecha_asignacion, estado, observacion, prioridad, instrucciones_tecnico) 
         VALUES ($1, $2, $3, CURRENT_TIMESTAMP, 'ASIGNADA', NULL, $4, $5) 
         RETURNING id;
@@ -270,7 +270,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       const idAsignacion = asignacionResult[0].id;
 
       const updateCabeceraQuery = `
-        UPDATE administracion.soporte_solicitudes 
+        UPDATE soporte.soporte_solicitudes 
         SET estado = 'ASIGNADA', updated_at = CURRENT_TIMESTAMP 
         WHERE id = $1;
       `;
@@ -282,6 +282,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         id: idAsignacion,
         idAsignacion,
         idSolicitud: idSolicitudCabecera,
+        idUsuario: Number(solicitudBloqueada?.id_usuario || 0) || null,
+        esManual: Boolean(solicitudBloqueada?.es_manual),
         codigoTicket: solicitudBloqueada?.codigo_ticket,
         estado: 'ASIGNADA'
       };
@@ -319,13 +321,13 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       }
 
       const solicitudRows = await queryRunner.query(
-        `SELECT id_solicitud FROM administracion.soporte_solicitud_items WHERE id = $1`,
+        `SELECT id_solicitud FROM soporte.soporte_solicitud_items WHERE id = $1`,
         [asignacion.idSolicitudItem],
       );
       const idSolicitud = Number(solicitudRows?.[0]?.id_solicitud);
       const [solicitudCodigo] = await queryRunner.query(
-        `SELECT codigo_ticket FROM administracion.soporte_solicitudes s
-         INNER JOIN administracion.soporte_solicitud_items si ON si.id_solicitud = s.id
+        `SELECT codigo_ticket FROM soporte.soporte_solicitudes s
+         INNER JOIN soporte.soporte_solicitud_items si ON si.id_solicitud = s.id
          WHERE si.id = $1`,
         [asignacion.idSolicitudItem],
       );
@@ -346,8 +348,10 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       // Cerrar la asignación del técnico actual; fecha_inicio permanece NULL si no inició el proceso.
       const etapaCerrada = await queryRunner.query(
-        `UPDATE administracion.soporte_asignaciones
-         SET estado = 'DERIVADA', fecha_fin = CURRENT_TIMESTAMP
+        `UPDATE soporte.soporte_asignaciones
+         SET estado = 'DERIVADA',
+             fecha_fin = CURRENT_TIMESTAMP,
+             fecha_llegada = CASE WHEN fecha_en_camino IS NOT NULL THEN COALESCE(fecha_llegada, CURRENT_TIMESTAMP) ELSE fecha_llegada END
          WHERE id = $1 AND id_soporte = $2 AND estado IN ('ASIGNADA', 'EN_PROCESO')
          RETURNING id`,
         [idAsignacion, idDeSoporte]
@@ -356,7 +360,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       // Cada técnico tiene su propia asignación y sus cronómetros comienzan en cero.
       const nuevaAsignacion = await queryRunner.query(
-        `INSERT INTO administracion.soporte_asignaciones
+        `INSERT INTO soporte.soporte_asignaciones
           (id_solicitud_item, id_soporte, id_asignado_por, fecha_asignacion, fecha_inicio, fecha_fin, estado, observacion, prioridad, instrucciones_tecnico)
          VALUES ($1, $2, $3, CURRENT_TIMESTAMP, NULL, NULL, 'ASIGNADA', NULL, $4, $5)
          RETURNING id`,
@@ -365,9 +369,9 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       // Aseguramos que la solicitud vuelva a ASIGNADA para el nuevo técnico
       await queryRunner.query(
-        `UPDATE administracion.soporte_solicitudes s
+        `UPDATE soporte.soporte_solicitudes s
          SET estado = 'ASIGNADA', updated_at = CURRENT_TIMESTAMP
-         FROM administracion.soporte_solicitud_items si
+         FROM soporte.soporte_solicitud_items si
          WHERE si.id_solicitud = s.id AND si.id = $1`,
         [asignacion.idSolicitudItem]
       );
@@ -417,25 +421,30 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       // 2. Actualizar la tabla soporte_asignaciones (Cierre del ticket usando CURRENT_TIMESTAMP de la BD)
       const cierreResult = await queryRunner.query(
-        `UPDATE administracion.soporte_asignaciones
+        `UPDATE soporte.soporte_asignaciones
          SET fecha_fin = CURRENT_TIMESTAMP,
              fecha_inicio = COALESCE(fecha_inicio, fecha_asignacion),
+             fecha_llegada = CASE WHEN fecha_en_camino IS NOT NULL THEN COALESCE(fecha_llegada, CURRENT_TIMESTAMP) ELSE fecha_llegada END,
              estado = 'FINALIZADA',
              observacion = $1
          WHERE id = $2
          RETURNING fecha_fin`,
         [dto.observacion ?? null, idAsignacion]
       );
-      asignacion.fechaFin = cierreResult?.[0]?.fecha_fin ?? new Date();
+      const filasCierre = Array.isArray(cierreResult?.[0]) ? cierreResult[0] : cierreResult;
+      asignacion.fechaFin = filasCierre?.[0]?.fecha_fin ?? new Date();
 
       // Actualizamos también el estado de la cabecera soporte_solicitudes a FINALIZADA
-      await queryRunner.query(
-        `UPDATE administracion.soporte_solicitudes s
+      const solicitudActualizada = await queryRunner.query(
+        `UPDATE soporte.soporte_solicitudes s
          SET estado = 'FINALIZADA', updated_at = CURRENT_TIMESTAMP
-         FROM administracion.soporte_solicitud_items si
-         WHERE si.id_solicitud = s.id AND si.id = $1`,
+         FROM soporte.soporte_solicitud_items si
+         WHERE si.id_solicitud = s.id AND si.id = $1
+         RETURNING s.id, s.id_usuario, s.codigo_ticket, COALESCE(s.es_manual, FALSE) as es_manual`,
         [asignacion.idSolicitudItem]
       );
+      const filasCabecera = Array.isArray(solicitudActualizada?.[0]) ? solicitudActualizada[0] : solicitudActualizada;
+      const cabecera = filasCabecera?.[0];
 
       // 3. Crear el registro del acta/evidencia fotográfica
       const nuevaActa = new SoporteArchivoActaTypeOrmEntity();
@@ -450,6 +459,10 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       return {
         idAsignacion: asignacion.id,
+        idSolicitud: cabecera?.id ? Number(cabecera.id) : undefined,
+        idUsuario: cabecera?.id_usuario ? Number(cabecera.id_usuario) : undefined,
+        codigoTicket: cabecera?.codigo_ticket ?? undefined,
+        esManual: Boolean(cabecera?.es_manual),
         fechaFin: asignacion.fechaFin,
         actaUrl: nuevaActa.rutaUrl
       };
@@ -498,26 +511,27 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         MAX(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_inicio, a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_asignacion))))::int) as segundos_desde_asignacion,
         MAX(CASE WHEN a.fecha_inicio IS NOT NULL THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_inicio))))::int ELSE NULL END) as segundos_desde_inicio,
         GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.created_at))))::int as segundos_sin_asignar,
-        (SELECT c.calificacion FROM administracion.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
-        (SELECT c.created_at FROM administracion.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
+        (SELECT c.calificacion FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
+        (SELECT c.comentario FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as comentario_calificacion_usuario,
+        (SELECT c.created_at FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
         (SELECT MIN(ax.fecha_asignacion)
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id) as fecha_primera_asignacion,
         (SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (MIN(ax.fecha_asignacion) - s.created_at))))::int
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id
          HAVING COUNT(*) > 0) as segundos_hasta_asignacion,
         MAX(COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name)) as nombre_tecnico,
         (
           SELECT COUNT(*)::int
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
         ) as cantidad_resolicitudes,
         (
           SELECT rs2.motivo
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
           ORDER BY rs2.id DESC
           LIMIT 1
@@ -534,17 +548,17 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
             ),
             '[]'::json
           )
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
         ) as resolicitudes_historial
-      FROM administracion.soporte_solicitudes s
-      LEFT JOIN administracion.soporte_solicitud_items si ON si.id_solicitud = s.id
+      FROM soporte.soporte_solicitudes s
+      LEFT JOIN soporte.soporte_solicitud_items si ON si.id_solicitud = s.id
       LEFT JOIN LATERAL (
-        SELECT ax.* FROM administracion.soporte_asignaciones ax
+        SELECT ax.* FROM soporte.soporte_asignaciones ax
         WHERE ax.id_solicitud_item = si.id
         ORDER BY ax.id DESC LIMIT 1
       ) a ON TRUE
-      LEFT JOIN administracion.soporte_archivos_actas ac ON ac.id_asignacion = a.id
+      LEFT JOIN soporte.soporte_archivos_actas ac ON ac.id_asignacion = a.id
       LEFT JOIN administracion.users u ON u.id = a.id_soporte
       LEFT JOIN administracion.persona p ON p.id = u.id_persona
       WHERE s.id_usuario = $1
@@ -559,7 +573,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
     query += `
       GROUP BY s.id, s.codigo_ticket, s.id_usuario, s.piso, s.oficina, s.consultorio, s.estado, s.created_at, s.updated_at
-      ORDER BY s.created_at ASC
+      ORDER BY s.created_at DESC, s.id DESC
     `;
 
     return await this.dataSource.query(query, params);
@@ -567,18 +581,18 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
   async obtenerCalificacionSolicitud(idSolicitud: number, idUsuario: number): Promise<any> {
     const rows = await this.dataSource.query(`
-      SELECT c.calificacion, c.created_at as fecha_calificacion,
+      SELECT c.calificacion, c.comentario, c.created_at as fecha_calificacion,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre_tecnico
-      FROM administracion.soporte_solicitudes s
-      JOIN administracion.soporte_solicitud_items si ON si.id_solicitud = s.id
+      FROM soporte.soporte_solicitudes s
+      JOIN soporte.soporte_solicitud_items si ON si.id_solicitud = s.id
       JOIN LATERAL (
-        SELECT ax.id, ax.id_soporte FROM administracion.soporte_asignaciones ax
+        SELECT ax.id, ax.id_soporte FROM soporte.soporte_asignaciones ax
         WHERE ax.id_solicitud_item = si.id AND ax.estado = 'FINALIZADA'
         ORDER BY ax.id DESC LIMIT 1
       ) a ON TRUE
       JOIN administracion.users u ON u.id = a.id_soporte
       LEFT JOIN administracion.persona p ON p.id = u.id_persona
-      LEFT JOIN administracion.soporte_calificaciones c ON c.id_solicitud = s.id
+      LEFT JOIN soporte.soporte_calificaciones c ON c.id_solicitud = s.id
       WHERE s.id = $1 AND s.id_usuario = $2 AND s.estado = 'FINALIZADA'
         AND COALESCE(s.es_manual, FALSE) = FALSE
       ORDER BY a.id DESC LIMIT 1
@@ -587,13 +601,19 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     return rows[0];
   }
 
-  async calificarTecnico(idSolicitud: number, idUsuario: number, calificacion: 'MUY_BIEN' | 'BIEN' | 'MAL'): Promise<any> {
+  async calificarTecnico(
+    idSolicitud: number,
+    idUsuario: number,
+    calificacion: 'MUY_BIEN' | 'BIEN' | 'MAL',
+    comentario?: string | null,
+  ): Promise<any> {
+    const comentarioLimpio = comentario && comentario.trim() ? comentario.trim().slice(0, 500) : null;
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
     try {
       const solicitud = await queryRunner.query(`
-        SELECT s.id FROM administracion.soporte_solicitudes s
+        SELECT s.id, s.codigo_ticket FROM soporte.soporte_solicitudes s
         WHERE s.id = $1 AND s.id_usuario = $2 AND s.estado = 'FINALIZADA'
           AND COALESCE(s.es_manual, FALSE) = FALSE
         FOR UPDATE
@@ -601,27 +621,31 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       if (!solicitud.length) throw new ConflictException('La solicitud no está finalizada o no te pertenece.');
 
       const existente = await queryRunner.query(
-        `SELECT id FROM administracion.soporte_calificaciones WHERE id_solicitud = $1`, [idSolicitud],
+        `SELECT id FROM soporte.soporte_calificaciones WHERE id_solicitud = $1`, [idSolicitud],
       );
       if (existente.length) throw new ConflictException('Este soporte ya fue calificado y no se puede cambiar.');
 
       const filas = await queryRunner.query(`
-        INSERT INTO administracion.soporte_calificaciones
-          (id_solicitud, id_asignacion, id_usuario, id_tecnico, calificacion)
-        SELECT $1, a.id, $2, a.id_soporte, $3
-        FROM administracion.soporte_solicitud_items si
+        INSERT INTO soporte.soporte_calificaciones
+          (id_solicitud, id_asignacion, id_usuario, id_tecnico, calificacion, comentario)
+        SELECT $1, a.id, $2, a.id_soporte, $3, $4
+        FROM soporte.soporte_solicitud_items si
         JOIN LATERAL (
-          SELECT ax.id, ax.id_soporte FROM administracion.soporte_asignaciones ax
+          SELECT ax.id, ax.id_soporte FROM soporte.soporte_asignaciones ax
           WHERE ax.id_solicitud_item = si.id AND ax.estado = 'FINALIZADA'
           ORDER BY ax.id DESC LIMIT 1
         ) a ON TRUE
         WHERE si.id_solicitud = $1
         ORDER BY a.id DESC LIMIT 1
-        RETURNING id, calificacion, created_at as fecha_calificacion
-      `, [idSolicitud, idUsuario, calificacion]);
+        RETURNING id, id_asignacion, id_tecnico, calificacion, comentario, created_at as fecha_calificacion
+      `, [idSolicitud, idUsuario, calificacion, comentarioLimpio]);
       if (!filas.length) throw new ConflictException('No se encontró el técnico que finalizó el soporte.');
       await queryRunner.commitTransaction();
-      return filas[0];
+      return {
+        ...filas[0],
+        id_solicitud: idSolicitud,
+        codigo_ticket: solicitud[0]?.codigo_ticket || null,
+      };
     } catch (error: any) {
       await queryRunner.rollbackTransaction();
       if (error instanceof ConflictException) throw error;
@@ -656,7 +680,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         MAX(COALESCE(to_jsonb(rs)->>'fecha_resolicitud', to_jsonb(rs)->>'fecha', to_jsonb(rs)->>'created_at')) as ultima_resolicitud,
         (
           SELECT rs2.motivo
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
           ORDER BY rs2.id DESC
           LIMIT 1
@@ -673,7 +697,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
             ),
             '[]'::json
           )
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
         ) as resolicitudes_historial,
         
@@ -697,45 +721,46 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         MAX(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_inicio, a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_asignacion))))::int) as segundos_desde_asignacion,
         MAX(CASE WHEN a.fecha_inicio IS NOT NULL THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_inicio))))::int ELSE NULL END) as segundos_desde_inicio,
         GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.created_at))))::int as segundos_sin_asignar,
-        (SELECT c.calificacion FROM administracion.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
-        (SELECT c.created_at FROM administracion.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
+        (SELECT c.calificacion FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
+        (SELECT c.comentario FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as comentario_calificacion_usuario,
+        (SELECT c.created_at FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
         (SELECT MIN(ax.fecha_asignacion)
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id) as fecha_primera_asignacion,
         (SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (MIN(ax.fecha_asignacion) - s.created_at))))::int
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id
          HAVING COUNT(*) > 0) as segundos_hasta_asignacion,
         MAX(COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name)) as nombre_tecnico,
         (
           SELECT r.justificacion
-          FROM administracion.soporte_reasignaciones r
-          INNER JOIN administracion.soporte_asignaciones a2 ON r.id_asignacion = a2.id
-          INNER JOIN administracion.soporte_solicitud_items si2 ON a2.id_solicitud_item = si2.id
+          FROM soporte.soporte_reasignaciones r
+          INNER JOIN soporte.soporte_asignaciones a2 ON r.id_asignacion = a2.id
+          INNER JOIN soporte.soporte_solicitud_items si2 ON a2.id_solicitud_item = si2.id
           WHERE si2.id_solicitud = s.id
           ORDER BY r.id DESC
           LIMIT 1
         ) as ultima_reasignacion_motivo,
         (
           SELECT COUNT(*)::int
-          FROM administracion.soporte_reasignaciones r
-          INNER JOIN administracion.soporte_asignaciones a2 ON a2.id = r.id_asignacion
-          INNER JOIN administracion.soporte_solicitud_items si2 ON si2.id = a2.id_solicitud_item
+          FROM soporte.soporte_reasignaciones r
+          INNER JOIN soporte.soporte_asignaciones a2 ON a2.id = r.id_asignacion
+          INNER JOIN soporte.soporte_solicitud_items si2 ON si2.id = a2.id_solicitud_item
           WHERE si2.id_solicitud = s.id
         ) as cantidad_reasignaciones
         
-      FROM administracion.soporte_solicitudes s
-      LEFT JOIN administracion.soporte_re_solicitudes rs ON rs.id_solicitud = s.id
+      FROM soporte.soporte_solicitudes s
+      LEFT JOIN soporte.soporte_re_solicitudes rs ON rs.id_solicitud = s.id
       -- Puente para llegar a las asignaciones a través de los ítems
-      LEFT JOIN administracion.soporte_solicitud_items si ON si.id_solicitud = s.id
+      LEFT JOIN soporte.soporte_solicitud_items si ON si.id_solicitud = s.id
       LEFT JOIN LATERAL (
-        SELECT ax.* FROM administracion.soporte_asignaciones ax
+        SELECT ax.* FROM soporte.soporte_asignaciones ax
         WHERE ax.id_solicitud_item = si.id
         ORDER BY ax.id DESC LIMIT 1
       ) a ON TRUE
-      LEFT JOIN administracion.soporte_archivos_actas ac ON ac.id_asignacion = a.id
+      LEFT JOIN soporte.soporte_archivos_actas ac ON ac.id_asignacion = a.id
       -- En tu BD la tabla de usuarios es administracion.users y la persona tiene el nombre completo
       LEFT JOIN administracion.users u ON u.id = a.id_soporte
       LEFT JOIN administracion.persona p ON p.id = u.id_persona
@@ -760,7 +785,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         s.oficina, 
         s.consultorio,
         s.estado
-      ORDER BY s.created_at ASC
+      ORDER BY s.created_at DESC, s.id DESC
     `;
 
     // Ejecutamos la consulta
@@ -815,15 +840,15 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         COALESCE(EXTRACT(EPOCH FROM (a.fecha_fin - a.fecha_asignacion))/60, 0) as minutos_atencion,
         
         -- Contamos cuántas veces se reasignó este ticket
-        (SELECT COUNT(*) FROM administracion.soporte_reasignaciones r WHERE r.id_asignacion = a.id) as cantidad_reasignaciones
+        (SELECT COUNT(*) FROM soporte.soporte_reasignaciones r WHERE r.id_asignacion = a.id) as cantidad_reasignaciones
       
-      FROM administracion.soporte_asignaciones a
+      FROM soporte.soporte_asignaciones a
       
       -- JOIN con la tabla intermedia 'soporte_solicitud_items'
-      INNER JOIN administracion.soporte_solicitud_items si ON a.id_solicitud_item = si.id
+      INNER JOIN soporte.soporte_solicitud_items si ON a.id_solicitud_item = si.id
       
       -- JOIN con la tabla cabecera 'soporte_solicitudes' para obtener la oficina y el id
-      INNER JOIN administracion.soporte_solicitudes s ON si.id_solicitud = s.id
+      INNER JOIN soporte.soporte_solicitudes s ON si.id_solicitud = s.id
       LEFT JOIN administracion.users us ON us.id = s.id_usuario
       LEFT JOIN administracion.persona ps ON ps.id = us.id_persona
     `;
@@ -834,7 +859,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       params.push(estadoFiltro);
     }
 
-    query += ` ORDER BY a.fecha_asignacion ASC`;
+    query += ` ORDER BY a.fecha_asignacion DESC, a.id DESC`;
 
     return await this.dataSource.query(query, params);
   }
@@ -850,12 +875,12 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         a.instrucciones_tecnico,
         s.created_at as fecha_solicitud,
         (SELECT MIN(ax.fecha_asignacion)
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id) as fecha_primera_asignacion,
         (SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (MIN(ax.fecha_asignacion) - s.created_at))))::int
-         FROM administracion.soporte_asignaciones ax
-         INNER JOIN administracion.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+         FROM soporte.soporte_asignaciones ax
+         INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
          WHERE six.id_solicitud = s.id
          HAVING COUNT(*) > 0) as segundos_hasta_asignacion,
         s.piso,
@@ -880,23 +905,26 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_inicio, a.fecha_fin, CURRENT_TIMESTAMP) - CASE WHEN a.estado = 'ASIGNADA' AND legado.fecha_derivacion IS NOT NULL THEN legado.fecha_derivacion ELSE a.fecha_asignacion END))))::int as segundos_desde_asignacion,
         CASE WHEN a.fecha_inicio IS NOT NULL AND NOT (a.estado = 'ASIGNADA' AND legado.fecha_derivacion IS NOT NULL) THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_inicio))))::int ELSE NULL END as segundos_desde_inicio,
         a.observacion as diagnostico,
+        (SELECT c.calificacion FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
+        (SELECT c.comentario FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as comentario_calificacion_usuario,
+        (SELECT c.created_at FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
         (
           SELECT ac.ruta_url
-          FROM administracion.soporte_archivos_actas ac
+          FROM soporte.soporte_archivos_actas ac
           WHERE ac.id_asignacion = a.id
           ORDER BY ac.id DESC
           LIMIT 1
         ) as url_acta,
         (
           SELECT ac.nombre_archivo
-          FROM administracion.soporte_archivos_actas ac
+          FROM soporte.soporte_archivos_actas ac
           WHERE ac.id_asignacion = a.id
           ORDER BY ac.id DESC
           LIMIT 1
         ) as nombre_archivo_acta,
         (
           SELECT ac.tipo_mime
-          FROM administracion.soporte_archivos_actas ac
+          FROM soporte.soporte_archivos_actas ac
           WHERE ac.id_asignacion = a.id
           ORDER BY ac.id DESC
           LIMIT 1
@@ -904,27 +932,27 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre_tecnico,
         (
           SELECT r.justificacion
-          FROM administracion.soporte_reasignaciones r
-          INNER JOIN administracion.soporte_asignaciones anterior ON anterior.id = r.id_asignacion
-          INNER JOIN administracion.soporte_solicitud_items si2 ON si2.id = anterior.id_solicitud_item
+          FROM soporte.soporte_reasignaciones r
+          INNER JOIN soporte.soporte_asignaciones anterior ON anterior.id = r.id_asignacion
+          INNER JOIN soporte.soporte_solicitud_items si2 ON si2.id = anterior.id_solicitud_item
           WHERE si2.id_solicitud = s.id
           ORDER BY r.id DESC LIMIT 1
         ) as ultima_reasignacion_motivo,
         (
           SELECT COUNT(*)::int
-          FROM administracion.soporte_reasignaciones r
-          INNER JOIN administracion.soporte_asignaciones anterior ON anterior.id = r.id_asignacion
-          INNER JOIN administracion.soporte_solicitud_items si2 ON si2.id = anterior.id_solicitud_item
+          FROM soporte.soporte_reasignaciones r
+          INNER JOIN soporte.soporte_asignaciones anterior ON anterior.id = r.id_asignacion
+          INNER JOIN soporte.soporte_solicitud_items si2 ON si2.id = anterior.id_solicitud_item
           WHERE si2.id_solicitud = s.id
         ) as cantidad_reasignaciones,
         (
           SELECT COUNT(*)::int
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
         ) as cantidad_resolicitudes,
         (
           SELECT rs2.motivo
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
           ORDER BY rs2.id DESC
           LIMIT 1
@@ -941,19 +969,19 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
             ),
             '[]'::json
           )
-          FROM administracion.soporte_re_solicitudes rs2
+          FROM soporte.soporte_re_solicitudes rs2
           WHERE rs2.id_solicitud = s.id
         ) as resolicitudes_historial
-      FROM administracion.soporte_asignaciones a
-      INNER JOIN administracion.soporte_solicitud_items si ON a.id_solicitud_item = si.id
-      INNER JOIN administracion.soporte_solicitudes s ON si.id_solicitud = s.id
+      FROM soporte.soporte_asignaciones a
+      INNER JOIN soporte.soporte_solicitud_items si ON a.id_solicitud_item = si.id
+      INNER JOIN soporte.soporte_solicitudes s ON si.id_solicitud = s.id
       LEFT JOIN administracion.users u ON u.id = a.id_soporte
       LEFT JOIN administracion.persona p ON p.id = u.id_persona
       LEFT JOIN administracion.users us ON us.id = s.id_usuario
       LEFT JOIN administracion.persona ps ON ps.id = us.id_persona
       LEFT JOIN LATERAL (
         SELECT MAX(r.fecha) AS fecha_derivacion
-        FROM administracion.soporte_reasignaciones r
+        FROM soporte.soporte_reasignaciones r
         WHERE r.id_asignacion = a.id
       ) legado ON TRUE
       WHERE a.id_soporte = $1
@@ -971,7 +999,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       params.push(estadoFiltro);
     }
 
-    query += ` ORDER BY a.fecha_asignacion ASC`;
+    query += ` ORDER BY COALESCE(CASE WHEN a.estado = 'ASIGNADA' AND legado.fecha_derivacion IS NOT NULL THEN legado.fecha_derivacion ELSE a.fecha_asignacion END, s.created_at) DESC, a.id DESC`;
 
     return await this.dataSource.query(query, params);
   }
@@ -980,7 +1008,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     // 1. Verificamos si la solicitud es del usuario, si no está finalizada y obtenemos su ubicación (oficina, piso)
     const solicitud = await this.dataSource.query(
       `SELECT id, codigo_ticket, estado, piso, oficina, consultorio
-       FROM administracion.soporte_solicitudes 
+       FROM soporte.soporte_solicitudes 
        WHERE id = $1 AND id_usuario = $2`,
       [idSolicitud, idUsuario]
     );
@@ -997,19 +1025,26 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
     const motivoLimpio = observacion?.trim() || 'El usuario está pidiendo atención nuevamente.';
 
-    // 2. Insertamos el registro de re-solicitud (insistencia) en administracion.soporte_re_solicitudes
+    // 2. Insertamos el registro de re-solicitud (insistencia) en soporte.soporte_re_solicitudes
     await this.dataSource.query(
-      `INSERT INTO administracion.soporte_re_solicitudes (id_solicitud, fecha, motivo) 
+      `INSERT INTO soporte.soporte_re_solicitudes (id_solicitud, fecha, motivo) 
        VALUES ($1, CURRENT_TIMESTAMP, $2)`,
       [idSolicitud, motivoLimpio]
     );
 
-    // 3. Buscamos el fcm_token (token_dispositivo) del Técnico asignado a este ticket (si ya tiene uno)
+    // 3. Buscamos únicamente el último técnico asignado activo (excluyendo asignaciones REASIGNADA / DERIVADA)
     const rowsTecnico = await this.dataSource.query(
       `SELECT DISTINCT ft.token_dispositivo, a.id_soporte
-       FROM administracion.soporte_asignaciones a
-       INNER JOIN administracion.soporte_solicitud_items si ON a.id_solicitud_item = si.id
-       LEFT JOIN administracion.soporte_fcm_tokens ft ON ft.id_usuario = a.id_soporte
+       FROM soporte.soporte_solicitud_items si
+       JOIN LATERAL (
+         SELECT ax.id, ax.id_soporte
+         FROM soporte.soporte_asignaciones ax
+         WHERE ax.id_solicitud_item = si.id
+           AND ax.estado NOT IN ('REASIGNADA', 'DERIVADA')
+         ORDER BY ax.id DESC
+         LIMIT 1
+       ) a ON TRUE
+       LEFT JOIN soporte.soporte_fcm_tokens ft ON ft.id_usuario = a.id_soporte
        WHERE si.id_solicitud = $1`,
       [idSolicitud]
     );
@@ -1024,8 +1059,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     // 4. Buscamos todos los Operadores activos y sus tokens FCM
     const rowsOperadores = await this.dataSource.query(
       `SELECT DISTINCT ft.token_dispositivo, sur.id_usuario
-       FROM administracion.soportes_usuarios_roles sur
-       LEFT JOIN administracion.soporte_fcm_tokens ft ON ft.id_usuario = sur.id_usuario
+       FROM soporte.soportes_usuarios_roles sur
+       LEFT JOIN soporte.soporte_fcm_tokens ft ON ft.id_usuario = sur.id_usuario
        WHERE UPPER(sur.rol_soporte) = 'OPERADOR' AND sur.estado = true`
     );
 
@@ -1058,7 +1093,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   async obtenerIdsOperadoresActivos(): Promise<number[]> {
     const rows = await this.dataSource.query(
       `SELECT DISTINCT id_usuario
-       FROM administracion.soportes_usuarios_roles
+       FROM soporte.soportes_usuarios_roles
        WHERE UPPER(rol_soporte) = 'OPERADOR' AND estado = true`
     );
     return rows
@@ -1069,8 +1104,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   async obtenerTokensOperadoresActivos(): Promise<string[]> {
     const rows = await this.dataSource.query(
       `SELECT DISTINCT ft.token_dispositivo
-       FROM administracion.soportes_usuarios_roles sur
-       INNER JOIN administracion.soporte_fcm_tokens ft ON ft.id_usuario = sur.id_usuario
+       FROM soporte.soportes_usuarios_roles sur
+       INNER JOIN soporte.soporte_fcm_tokens ft ON ft.id_usuario = sur.id_usuario
        WHERE sur.rol_soporte = 'OPERADOR' AND sur.estado = true`
     );
     return rows.map((r: any) => r.token_dispositivo).filter(Boolean);
@@ -1079,7 +1114,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   async obtenerItemsDeSolicitud(idSolicitud: number): Promise<any[]> {
     const items = await this.dataSource.query(
       `SELECT id, id_tipo_soporte, descripcion
-       FROM administracion.soporte_solicitud_items
+       FROM soporte.soporte_solicitud_items
        WHERE id_solicitud = $1
        ORDER BY id ASC`,
       [idSolicitud]
@@ -1089,7 +1124,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     try {
       const adjuntos = await this.dataSource.query(
         `SELECT id, nombre_archivo, ruta_url, tipo_mime
-         FROM administracion.soporte_solicitud_adjuntos
+         FROM soporte.soporte_solicitud_adjuntos
          WHERE id_solicitud = $1
          ORDER BY id ASC`,
         [idSolicitud]
@@ -1105,6 +1140,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   }
 
   async obtenerHistorialTecnicosSolicitud(idSolicitud: number): Promise<any[]> {
+    await this.asegurarColumnasUbicacionViaje();
     return await this.dataSource.query(`
       WITH etapas AS (
         SELECT a.id AS id_asignacion, a.id_soporte,
@@ -1124,23 +1160,32 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
           CASE WHEN a.fecha_inicio IS NOT NULL AND NOT (a.estado = 'ASIGNADA' AND legado.fecha_derivacion IS NOT NULL)
             THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_inicio))))::int
             ELSE NULL END AS segundos_en_proceso,
+          a.fecha_en_camino,
+          a.latitud_en_camino,
+          a.longitud_en_camino,
+          a.fecha_llegada,
+          a.latitud_llegada,
+          a.longitud_llegada,
+          CASE WHEN a.fecha_en_camino IS NOT NULL
+            THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_llegada, a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_en_camino))))::int
+            ELSE NULL END AS segundos_en_camino,
           entrada.justificacion AS motivo_entrada,
           salida.rol_derivacion,
           salida.fecha AS fecha_derivacion,
           salida.justificacion AS motivo_derivacion,
           CASE WHEN a.estado = 'ASIGNADA' AND legado.fecha_derivacion IS NOT NULL THEN legado.fecha_derivacion ELSE a.fecha_asignacion END AS orden
-        FROM administracion.soporte_asignaciones a
-        INNER JOIN administracion.soporte_solicitud_items si ON si.id = a.id_solicitud_item
+        FROM soporte.soporte_asignaciones a
+        INNER JOIN soporte.soporte_solicitud_items si ON si.id = a.id_solicitud_item
         LEFT JOIN administracion.users u ON u.id = a.id_soporte
         LEFT JOIN administracion.persona p ON p.id = u.id_persona
         LEFT JOIN administracion.users ua ON ua.id = a.id_asignado_por
         LEFT JOIN administracion.persona pa ON pa.id = ua.id_persona
         LEFT JOIN LATERAL (
-          SELECT r0.* FROM administracion.soporte_reasignaciones r0
+          SELECT r0.* FROM soporte.soporte_reasignaciones r0
           WHERE r0.id_a_soporte = a.id_soporte
             AND r0.fecha <= COALESCE(a.fecha_asignacion, CURRENT_TIMESTAMP)
             AND EXISTS (
-              SELECT 1 FROM administracion.soporte_asignaciones ax
+              SELECT 1 FROM soporte.soporte_asignaciones ax
               WHERE ax.id = r0.id_asignacion AND ax.id_solicitud_item = a.id_solicitud_item
             )
           ORDER BY r0.fecha DESC, r0.id DESC LIMIT 1
@@ -1149,11 +1194,11 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         LEFT JOIN administracion.persona pd ON pd.id = ud.id_persona
         LEFT JOIN LATERAL (
           SELECT MAX(r2.fecha) AS fecha_derivacion
-          FROM administracion.soporte_reasignaciones r2
+          FROM soporte.soporte_reasignaciones r2
           WHERE r2.id_asignacion = a.id AND r2.id_de_soporte <> a.id_soporte
         ) legado ON TRUE
         LEFT JOIN LATERAL (
-          SELECT r1.justificacion, r1.rol_derivacion, r1.fecha, r1.id_a_soporte FROM administracion.soporte_reasignaciones r1
+          SELECT r1.justificacion, r1.rol_derivacion, r1.fecha, r1.id_a_soporte FROM soporte.soporte_reasignaciones r1
           WHERE r1.id_asignacion = a.id
             AND (a.estado = 'DERIVADA' OR r1.id_de_soporte = a.id_soporte)
           ORDER BY r1.id DESC LIMIT 1
@@ -1175,12 +1220,20 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pdes.nombres, pdes.p_apellido, pdes.s_apellido)), ''), udest.name) AS nombre_destino,
           NULL::timestamp AS fecha_asignacion, NULL::timestamp AS fecha_inicio, r.fecha AS fecha_fin,
           'DERIVADA'::varchar AS estado, NULL::int AS segundos_desde_asignacion,
-          NULL::int AS segundos_en_proceso, r.justificacion AS motivo_entrada,
+          NULL::int AS segundos_en_proceso,
+          NULL::timestamp AS fecha_en_camino,
+          NULL::double precision AS latitud_en_camino,
+          NULL::double precision AS longitud_en_camino,
+          NULL::timestamp AS fecha_llegada,
+          NULL::double precision AS latitud_llegada,
+          NULL::double precision AS longitud_llegada,
+          NULL::int AS segundos_en_camino,
+          r.justificacion AS motivo_entrada,
           r.rol_derivacion, r.fecha AS fecha_derivacion, r.justificacion AS motivo_derivacion,
           r.fecha AS orden
-        FROM administracion.soporte_reasignaciones r
-        INNER JOIN administracion.soporte_asignaciones asignacion_actual ON asignacion_actual.id = r.id_asignacion
-        INNER JOIN administracion.soporte_solicitud_items si ON si.id = asignacion_actual.id_solicitud_item
+        FROM soporte.soporte_reasignaciones r
+        INNER JOIN soporte.soporte_asignaciones asignacion_actual ON asignacion_actual.id = r.id_asignacion
+        INNER JOIN soporte.soporte_solicitud_items si ON si.id = asignacion_actual.id_solicitud_item
         LEFT JOIN administracion.users u ON u.id = r.id_de_soporte
         LEFT JOIN administracion.persona p ON p.id = u.id_persona
         LEFT JOIN administracion.users ua ON ua.id = r.id_de_soporte
@@ -1191,7 +1244,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         LEFT JOIN administracion.persona pdes ON pdes.id = udest.id_persona
         WHERE si.id_solicitud = $1
           AND NOT EXISTS (
-            SELECT 1 FROM administracion.soporte_asignaciones anterior
+            SELECT 1 FROM soporte.soporte_asignaciones anterior
             WHERE anterior.id_solicitud_item = si.id
               AND anterior.id_soporte = r.id_de_soporte
               AND anterior.estado = 'DERIVADA'
@@ -1199,6 +1252,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       )
       SELECT id_asignacion, id_soporte, nombre_tecnico, nombre_actor, rol_actor, tipo_movimiento, nombre_destino,
         fecha_asignacion, fecha_inicio, fecha_fin, estado, segundos_desde_asignacion, segundos_en_proceso,
+        fecha_en_camino, latitud_en_camino, longitud_en_camino, fecha_llegada, latitud_llegada, longitud_llegada, segundos_en_camino,
         motivo_entrada, rol_derivacion, fecha_derivacion, motivo_derivacion
       FROM etapas ORDER BY orden ASC NULLS LAST, id_asignacion ASC
     `, [idSolicitud]);
@@ -1213,9 +1267,9 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         ac.ruta_url, 
         ac.tipo_mime, 
         ac.created_at
-      FROM administracion.soporte_archivos_actas ac
-      INNER JOIN administracion.soporte_asignaciones a ON ac.id_asignacion = a.id
-      INNER JOIN administracion.soporte_solicitud_items si ON a.id_solicitud_item = si.id
+      FROM soporte.soporte_archivos_actas ac
+      INNER JOIN soporte.soporte_asignaciones a ON ac.id_asignacion = a.id
+      INNER JOIN soporte.soporte_solicitud_items si ON a.id_solicitud_item = si.id
       WHERE si.id_solicitud = $1
       ORDER BY ac.id DESC
       LIMIT 1
@@ -1226,7 +1280,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
   async agregarItemASolicitud(idSolicitud: number, idTipoSoporte: number, descripcion: string): Promise<any> {
     const query = `
-    INSERT INTO administracion.soporte_solicitud_items (id_solicitud, id_tipo_soporte, descripcion)
+    INSERT INTO soporte.soporte_solicitud_items (id_solicitud, id_tipo_soporte, descripcion)
     VALUES ($1, $2, $3) RETURNING id
   `;
     return await this.dataSource.query(query, [idSolicitud, idTipoSoporte, descripcion]);
@@ -1238,7 +1292,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       SELECT 
         u.id, 
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre
-      FROM administracion.soportes_usuarios_roles sur
+      FROM soporte.soportes_usuarios_roles sur
       JOIN administracion.users u ON sur.id_usuario = u.id
       LEFT JOIN administracion.persona p ON p.id = u.id_persona
       WHERE sur.rol_soporte = 'TECNICO' AND sur.estado = true
@@ -1250,13 +1304,18 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   async registrarTecnicoEnCamino(idAsignacion: number, idSoporte: number, latitud: number, longitud: number): Promise<any> {
     await this.asegurarColumnasUbicacionViaje();
     const filas = await this.dataSource.query(
-      `UPDATE administracion.soporte_asignaciones
-       SET fecha_en_camino = COALESCE(fecha_en_camino, CURRENT_TIMESTAMP),
-           latitud_en_camino = COALESCE(latitud_en_camino, $3),
-           longitud_en_camino = COALESCE(longitud_en_camino, $4)
-       WHERE id = $1 AND id_soporte = $2 AND estado IN ('ASIGNADA', 'EN_PROCESO')
-       RETURNING id AS id_asignacion, fecha_en_camino, latitud_en_camino, longitud_en_camino,
-         fecha_llegada, latitud_llegada, longitud_llegada`,
+      `UPDATE soporte.soporte_asignaciones a
+       SET fecha_en_camino = COALESCE(a.fecha_en_camino, CURRENT_TIMESTAMP),
+           latitud_en_camino = COALESCE(a.latitud_en_camino, $3),
+           longitud_en_camino = COALESCE(a.longitud_en_camino, $4)
+       FROM soporte.soporte_solicitud_items si
+       JOIN soporte.soporte_solicitudes s ON s.id = si.id_solicitud
+       WHERE a.id = $1 AND a.id_soporte = $2 AND a.estado IN ('ASIGNADA', 'EN_PROCESO')
+         AND si.id = a.id_solicitud_item
+       RETURNING a.id AS id_asignacion, s.id AS id_solicitud, s.id_usuario, s.codigo_ticket,
+         COALESCE(s.es_manual, FALSE) AS es_manual,
+         a.fecha_en_camino, a.latitud_en_camino, a.longitud_en_camino,
+         a.fecha_llegada, a.latitud_llegada, a.longitud_llegada`,
       [idAsignacion, idSoporte, latitud, longitud],
     );
     return filas?.[0] ?? null;
@@ -1265,7 +1324,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
   async registrarLlegadaTecnico(idAsignacion: number, idSoporte: number, latitud: number, longitud: number): Promise<any> {
     await this.asegurarColumnasUbicacionViaje();
     const filas = await this.dataSource.query(
-      `UPDATE administracion.soporte_asignaciones
+      `UPDATE soporte.soporte_asignaciones
        SET fecha_llegada = COALESCE(fecha_llegada, CURRENT_TIMESTAMP),
            latitud_llegada = COALESCE(latitud_llegada, $3),
            longitud_llegada = COALESCE(longitud_llegada, $4)
@@ -1284,22 +1343,24 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     await queryRunner.startTransaction();
 
     try {
-      // Actualizamos la asignación del técnico a EN_PROCESO y registramos fecha_inicio
+      // Actualizamos la asignación del técnico a EN_PROCESO y registramos fecha_inicio y fecha_en_camino
+      await this.asegurarColumnasUbicacionViaje();
       const asignaciones = await queryRunner.query(
-        `UPDATE administracion.soporte_asignaciones a
+        `UPDATE soporte.soporte_asignaciones a
          SET estado = 'EN_PROCESO',
+             fecha_en_camino = COALESCE(a.fecha_en_camino, CURRENT_TIMESTAMP),
              fecha_asignacion = CASE WHEN EXISTS (
-               SELECT 1 FROM administracion.soporte_reasignaciones r WHERE r.id_asignacion = a.id
+               SELECT 1 FROM soporte.soporte_reasignaciones r WHERE r.id_asignacion = a.id
              ) THEN (
-               SELECT MAX(r.fecha) FROM administracion.soporte_reasignaciones r WHERE r.id_asignacion = a.id
+               SELECT MAX(r.fecha) FROM soporte.soporte_reasignaciones r WHERE r.id_asignacion = a.id
              ) ELSE a.fecha_asignacion END,
              fecha_inicio = CASE WHEN EXISTS (
-               SELECT 1 FROM administracion.soporte_reasignaciones r WHERE r.id_asignacion = a.id
+               SELECT 1 FROM soporte.soporte_reasignaciones r WHERE r.id_asignacion = a.id
              ) THEN CURRENT_TIMESTAMP ELSE COALESCE(a.fecha_inicio, CURRENT_TIMESTAMP) END
          WHERE a.id = (
            SELECT ax.id
-           FROM administracion.soporte_asignaciones ax
-           INNER JOIN administracion.soporte_solicitud_items si ON si.id = ax.id_solicitud_item
+           FROM soporte.soporte_asignaciones ax
+           INNER JOIN soporte.soporte_solicitud_items si ON si.id = ax.id_solicitud_item
            WHERE si.id_solicitud = $1 AND ax.id_soporte = $2 AND ax.estado = 'ASIGNADA'
            ORDER BY ax.id DESC LIMIT 1
          )
@@ -1312,15 +1373,24 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       }
 
       // Actualizamos el estado de la cabecera de la solicitud a EN_PROCESO
-      await queryRunner.query(
-        `UPDATE administracion.soporte_solicitudes
+      const solRows = await queryRunner.query(
+        `UPDATE soporte.soporte_solicitudes
          SET estado = 'EN_PROCESO', updated_at = CURRENT_TIMESTAMP
-         WHERE id = $1`,
+         WHERE id = $1
+         RETURNING id, id_usuario, codigo_ticket, COALESCE(es_manual, FALSE) as es_manual`,
         [idSolicitud]
       );
 
       await queryRunner.commitTransaction();
-      return { exito: true, estado: 'EN_PROCESO' };
+      return {
+        exito: true,
+        estado: 'EN_PROCESO',
+        idSolicitud,
+        idAsignacion: asignaciones[0]?.id ?? null,
+        idUsuario: Number(solRows?.[0]?.id_usuario || 0) || null,
+        codigoTicket: solRows?.[0]?.codigo_ticket || null,
+        esManual: Boolean(solRows?.[0]?.es_manual),
+      };
     } catch (error: any) {
       await queryRunner.rollbackTransaction();
       this.logger.error(`Error al poner en proceso el soporte: ${error?.message}`, error?.stack);
@@ -1341,9 +1411,9 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       const asignacionActual = await queryRunner.query(
         `SELECT a.id, a.id_soporte, a.estado, a.prioridad, a.id_solicitud_item, a.id_asignado_por, a.instrucciones_tecnico,
                 s.estado as estado_solicitud, s.codigo_ticket
-         FROM administracion.soporte_asignaciones a
-         INNER JOIN administracion.soporte_solicitud_items si ON a.id_solicitud_item = si.id
-         INNER JOIN administracion.soporte_solicitudes s ON si.id_solicitud = s.id
+         FROM soporte.soporte_asignaciones a
+         INNER JOIN soporte.soporte_solicitud_items si ON a.id_solicitud_item = si.id
+         INNER JOIN soporte.soporte_solicitudes s ON si.id_solicitud = s.id
          WHERE si.id_solicitud = $1
          ORDER BY a.id DESC LIMIT 1`,
         [idSolicitud]
@@ -1359,9 +1429,9 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         throw new Error('El ticket ya está asignado a este mismo técnico.');
       }
 
-      // 2. Insertamos el historial en administracion.soporte_reasignaciones
+      // 2. Insertamos el historial en soporte.soporte_reasignaciones
       await queryRunner.query(
-        `INSERT INTO administracion.soporte_reasignaciones
+        `INSERT INTO soporte.soporte_reasignaciones
          (id_asignacion, id_de_soporte, id_a_soporte, justificacion, fecha, rol_derivacion)
          VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, 'OPERADOR')`,
         [asignacion.id, asignacion.id_soporte, idNuevoTecnico, justificacion]
@@ -1369,16 +1439,18 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       const prioridadFinal = normalizarPrioridad(prioridad || asignacion.prioridad);
 
-      // 3. Cerramos la asignación anterior y guardamos su tiempo.
+      // 3. Cerramos la asignación anterior y guardamos su tiempo y ubicación.
       await queryRunner.query(
-        `UPDATE administracion.soporte_asignaciones
-         SET estado = 'DERIVADA', fecha_fin = CURRENT_TIMESTAMP
+        `UPDATE soporte.soporte_asignaciones
+         SET estado = 'DERIVADA',
+             fecha_fin = CURRENT_TIMESTAMP,
+             fecha_llegada = CASE WHEN fecha_en_camino IS NOT NULL THEN COALESCE(fecha_llegada, CURRENT_TIMESTAMP) ELSE fecha_llegada END
          WHERE id = $1`,
         [asignacion.id]
       );
 
       const nuevaAsignacion = await queryRunner.query(
-        `INSERT INTO administracion.soporte_asignaciones
+        `INSERT INTO soporte.soporte_asignaciones
           (id_solicitud_item, id_soporte, id_asignado_por, fecha_asignacion, fecha_inicio, fecha_fin, estado, observacion, prioridad, instrucciones_tecnico)
          VALUES ($1, $2, $3, CURRENT_TIMESTAMP, NULL, NULL, 'ASIGNADA', NULL, $4, $5)
          RETURNING id`,
@@ -1386,7 +1458,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       );
 
       await queryRunner.query(
-        `UPDATE administracion.soporte_solicitudes
+        `UPDATE soporte.soporte_solicitudes
          SET estado = 'ASIGNADA', updated_at = CURRENT_TIMESTAMP
          WHERE id = $1`,
         [idSolicitud]
@@ -1419,7 +1491,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     if (!idUsuario) return false;
     const rows = await this.dataSource.query(
       `SELECT rol_soporte
-       FROM administracion.soportes_usuarios_roles
+       FROM soporte.soportes_usuarios_roles
        WHERE id_usuario = $1 AND UPPER(rol_soporte) = 'ADMINISTRADOR' AND estado = true
        LIMIT 1`,
       [idUsuario]
@@ -1431,7 +1503,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     if (!idUsuario) return [];
     const rows = await this.dataSource.query(
       `SELECT DISTINCT UPPER(rol_soporte) as rol
-       FROM administracion.soportes_usuarios_roles
+       FROM soporte.soportes_usuarios_roles
        WHERE id_usuario = $1 AND estado = true`,
       [idUsuario]
     );
@@ -1447,7 +1519,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         FROM pg_constraint c
         JOIN pg_namespace n ON n.oid = c.connamespace
         JOIN pg_class t ON t.oid = c.conrelid
-        WHERE n.nspname = 'administracion'
+        WHERE n.nspname = 'soporte'
           AND t.relname = 'soportes_usuarios_roles'
           AND c.contype IN ('p', 'u')
       `);
@@ -1455,7 +1527,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         const def = String(c.def || '');
         if (def.includes('(id_usuario)') && !def.includes('rol_soporte')) {
           await queryRunner.query(
-            `ALTER TABLE administracion.soportes_usuarios_roles DROP CONSTRAINT IF EXISTS "${c.conname}"`
+            `ALTER TABLE soporte.soportes_usuarios_roles DROP CONSTRAINT IF EXISTS "${c.conname}"`
           );
         }
       }
@@ -1485,7 +1557,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
           id_usuario,
           ARRAY_AGG(DISTINCT UPPER(rol_soporte) ORDER BY UPPER(rol_soporte)) as roles_activos,
           MAX(UPPER(rol_soporte)) as rol_principal
-        FROM administracion.soportes_usuarios_roles
+        FROM soporte.soportes_usuarios_roles
         WHERE estado = true
         GROUP BY id_usuario
       ) sur ON sur.id_usuario = u.id
@@ -1514,7 +1586,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
       // Verificamos si este usuario ya tiene ese rol específico (activo o inactivo)
       const existenteMismoRol = await queryRunner.query(
         `SELECT id_usuario, rol_soporte
-         FROM administracion.soportes_usuarios_roles
+         FROM soporte.soportes_usuarios_roles
          WHERE id_usuario = $1 AND UPPER(rol_soporte) = $2
          LIMIT 1`,
         [idUsuario, rolLimpio]
@@ -1522,7 +1594,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       if (existenteMismoRol && existenteMismoRol.length > 0) {
         await queryRunner.query(
-          `UPDATE administracion.soportes_usuarios_roles
+          `UPDATE soporte.soportes_usuarios_roles
            SET estado = true, rol_soporte = $1
            WHERE id_usuario = $2 AND UPPER(rol_soporte) = $1`,
           [rolLimpio, idUsuario]
@@ -1531,7 +1603,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
         // Reutilizamos una fila inactiva si existe, o insertamos una nueva fila activa para permitir múltiples roles simultáneos
         const filaInactiva = await queryRunner.query(
           `SELECT rol_soporte
-           FROM administracion.soportes_usuarios_roles
+           FROM soporte.soportes_usuarios_roles
            WHERE id_usuario = $1 AND estado = false
            LIMIT 1`,
           [idUsuario]
@@ -1539,14 +1611,14 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
         if (filaInactiva && filaInactiva.length > 0) {
           await queryRunner.query(
-            `UPDATE administracion.soportes_usuarios_roles
+            `UPDATE soporte.soportes_usuarios_roles
              SET rol_soporte = $1, estado = true
              WHERE id_usuario = $2 AND rol_soporte = $3`,
             [rolLimpio, idUsuario, filaInactiva[0].rol_soporte]
           );
         } else {
           await queryRunner.query(
-            `INSERT INTO administracion.soportes_usuarios_roles (id_usuario, rol_soporte, estado)
+            `INSERT INTO soporte.soportes_usuarios_roles (id_usuario, rol_soporte, estado)
              VALUES ($1, $2, true)`,
             [idUsuario, rolLimpio]
           );
@@ -1555,7 +1627,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
       const rolesActivosRows = await queryRunner.query(
         `SELECT DISTINCT UPPER(rol_soporte) as rol
-         FROM administracion.soportes_usuarios_roles
+         FROM soporte.soportes_usuarios_roles
          WHERE id_usuario = $1 AND estado = true`,
         [idUsuario]
       );
@@ -1581,14 +1653,14 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     if (rolSoporte && rolSoporte.trim()) {
       const rolLimpio = rolSoporte.trim().toUpperCase();
       await this.dataSource.query(
-        `UPDATE administracion.soportes_usuarios_roles
+        `UPDATE soporte.soportes_usuarios_roles
          SET estado = false
          WHERE id_usuario = $1 AND UPPER(rol_soporte) = $2`,
         [idUsuario, rolLimpio]
       );
     } else {
       await this.dataSource.query(
-        `UPDATE administracion.soportes_usuarios_roles
+        `UPDATE soporte.soportes_usuarios_roles
          SET estado = false
          WHERE id_usuario = $1`,
         [idUsuario]
@@ -1597,7 +1669,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
     const rolesRestantesRows = await this.dataSource.query(
       `SELECT DISTINCT UPPER(rol_soporte) as rol
-       FROM administracion.soportes_usuarios_roles
+       FROM soporte.soportes_usuarios_roles
        WHERE id_usuario = $1 AND estado = true`,
       [idUsuario]
     );
@@ -1626,8 +1698,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
     return await this.dataSource.query(`
       SELECT t.id AS id_tipo_soporte, t.nombre AS tipo_nombre, t.estado AS tipo_estado,
              o.id AS id_opcion, o.nombre AS opcion_nombre, o.estado AS opcion_estado
-      FROM administracion.soporte_tipos t
-      LEFT JOIN administracion.soporte_tipo_opciones o ON o.id_tipo_soporte = t.id
+      FROM soporte.soporte_tipos t
+      LEFT JOIN soporte.soporte_tipo_opciones o ON o.id_tipo_soporte = t.id
       WHERE t.estado = true
       ORDER BY t.id, o.nombre
     `);
@@ -1635,8 +1707,8 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
   async crearOpcionTipoSoporte(idTipoSoporte: number, nombre: string): Promise<any> {
     const rows = await this.dataSource.query(`
-      INSERT INTO administracion.soporte_tipo_opciones (id_tipo_soporte, nombre)
-      SELECT id, $2 FROM administracion.soporte_tipos WHERE id = $1 AND estado = true
+      INSERT INTO soporte.soporte_tipo_opciones (id_tipo_soporte, nombre)
+      SELECT id, $2 FROM soporte.soporte_tipos WHERE id = $1 AND estado = true
       RETURNING id, id_tipo_soporte, nombre, estado, created_at, updated_at
     `, [idTipoSoporte, nombre]);
     return rows[0] ?? null;
@@ -1644,7 +1716,7 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
   async alternarEstadoOpcionTipoSoporte(idOpcion: number, estado: boolean): Promise<any> {
     const rows = await this.dataSource.query(`
-      UPDATE administracion.soporte_tipo_opciones
+      UPDATE soporte.soporte_tipo_opciones
       SET estado = $2, updated_at = CURRENT_TIMESTAMP
       WHERE id = $1
       RETURNING id, id_tipo_soporte, nombre, estado, created_at, updated_at
@@ -1654,14 +1726,159 @@ export class PostgresSoporteRepository implements SoporteRepositoryPort {
 
   async guardarAdjuntoSolicitud(idSolicitud: number, idUsuario: number, archivo: { nombre_archivo: string; ruta_url: string; tipo_mime: string }): Promise<any> {
     const rows = await this.dataSource.query(`
-      INSERT INTO administracion.soporte_solicitud_adjuntos
+      INSERT INTO soporte.soporte_solicitud_adjuntos
         (id_solicitud, nombre_archivo, ruta_url, tipo_mime)
       SELECT s.id, $3, $4, $5
-      FROM administracion.soporte_solicitudes s
+      FROM soporte.soporte_solicitudes s
       WHERE s.id = $1 AND s.id_usuario = $2
       RETURNING id, id_solicitud, nombre_archivo, ruta_url, tipo_mime, created_at
     `, [idSolicitud, idUsuario, archivo.nombre_archivo, archivo.ruta_url, archivo.tipo_mime]);
     return rows[0] ?? null;
+  }
+
+  async obtenerNombreUsuarioPorId(idUsuario: number): Promise<string> {
+    const rows = await this.dataSource.query(
+      `SELECT COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre
+       FROM administracion.users u
+       LEFT JOIN administracion.persona p ON p.id = u.id_persona
+       WHERE u.id = $1
+       LIMIT 1`,
+      [idUsuario],
+    );
+    return rows[0]?.nombre || `Usuario #${idUsuario}`;
+  }
+
+  async obtenerReporteSoportesConcluidos(
+    rol: string,
+    idUsuario: number,
+    fechaInicio?: string,
+    fechaFin?: string,
+  ): Promise<any[]> {
+    const rolNormalizado = String(rol || '').trim().toUpperCase();
+    if (rolNormalizado !== 'OPERADOR' && rolNormalizado !== 'TECNICO') {
+      throw new ForbiddenException('Solo los roles OPERADOR o TECNICO pueden exportar este reporte.');
+    }
+
+    const esFechaValida = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()));
+    const inicioLimpio = esFechaValida(fechaInicio) ? fechaInicio!.trim() : null;
+    const finLimpio = esFechaValida(fechaFin) ? fechaFin!.trim() : null;
+
+    let filasBase: any[] = [];
+    if (rolNormalizado === 'OPERADOR') {
+      const params: any[] = [];
+      let whereFecha = '';
+      if (inicioLimpio) {
+        params.push(inicioLimpio);
+        whereFecha += ` AND COALESCE(a.fecha_fin, a.fecha_asignacion, s.created_at)::date >= $${params.length}::date`;
+      }
+      if (finLimpio) {
+        params.push(finLimpio);
+        whereFecha += ` AND COALESCE(a.fecha_fin, a.fecha_asignacion, s.created_at)::date <= $${params.length}::date`;
+      }
+
+      const query = `
+        SELECT
+          s.id as id_solicitud,
+          s.codigo_ticket,
+          s.created_at as fecha_solicitud,
+          s.piso,
+          s.oficina,
+          s.consultorio,
+          s.estado,
+          BOOL_OR(s.es_manual) as es_manual,
+          MAX(s.solicitante_manual) as solicitante_manual,
+          MAX(COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ps.nombres, ps.p_apellido, ps.s_apellido)), ''), us.name)) as nombre_usuario,
+          MAX(us.name) as username,
+          MAX(a.prioridad) as prioridad,
+          MAX(a.observacion) as diagnostico,
+          MAX(a.fecha_asignacion) as fecha_asignacion,
+          MAX(a.fecha_inicio) as fecha_inicio,
+          MAX(a.fecha_fin) as fecha_finalizacion,
+          MAX(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_inicio, a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_asignacion))))::int) as segundos_desde_asignacion,
+          (SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (MIN(ax.fecha_asignacion) - s.created_at))))::int
+           FROM soporte.soporte_asignaciones ax
+           INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+           WHERE six.id_solicitud = s.id
+           HAVING COUNT(*) > 0) as segundos_hasta_asignacion,
+          MAX(COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name)) as nombre_tecnico,
+          STRING_AGG(DISTINCT NULLIF(TRIM(si.descripcion), ''), ' | ') as descripcion_problema
+        FROM soporte.soporte_solicitudes s
+        LEFT JOIN soporte.soporte_solicitud_items si ON si.id_solicitud = s.id
+        LEFT JOIN LATERAL (
+          SELECT ax.* FROM soporte.soporte_asignaciones ax
+          WHERE ax.id_solicitud_item = si.id
+          ORDER BY ax.id DESC LIMIT 1
+        ) a ON TRUE
+        LEFT JOIN administracion.users u ON u.id = a.id_soporte
+        LEFT JOIN administracion.persona p ON p.id = u.id_persona
+        LEFT JOIN administracion.users us ON us.id = s.id_usuario
+        LEFT JOIN administracion.persona ps ON ps.id = us.id_persona
+        WHERE s.estado = 'FINALIZADA'
+          ${whereFecha}
+        GROUP BY s.id, s.codigo_ticket, s.created_at, s.piso, s.oficina, s.consultorio, s.estado
+        ORDER BY COALESCE(MAX(a.fecha_fin), MAX(a.fecha_asignacion), s.created_at) DESC
+      `;
+      filasBase = await this.dataSource.query(query, params);
+    } else {
+      const params: any[] = [idUsuario];
+      let whereFecha = '';
+      if (inicioLimpio) {
+        params.push(inicioLimpio);
+        whereFecha += ` AND COALESCE(a.fecha_fin, a.fecha_asignacion, s.created_at)::date >= $${params.length}::date`;
+      }
+      if (finLimpio) {
+        params.push(finLimpio);
+        whereFecha += ` AND COALESCE(a.fecha_fin, a.fecha_asignacion, s.created_at)::date <= $${params.length}::date`;
+      }
+
+      const query = `
+        SELECT
+          a.id as id_asignacion,
+          s.id as id_solicitud,
+          s.codigo_ticket,
+          s.created_at as fecha_solicitud,
+          s.piso,
+          s.oficina,
+          s.consultorio,
+          a.estado,
+          s.es_manual,
+          s.solicitante_manual,
+          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ps.nombres, ps.p_apellido, ps.s_apellido)), ''), us.name) as nombre_usuario,
+          us.name as username,
+          a.prioridad,
+          a.observacion as diagnostico,
+        (SELECT c.calificacion FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as calificacion_usuario,
+        (SELECT c.comentario FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as comentario_calificacion_usuario,
+        (SELECT c.created_at FROM soporte.soporte_calificaciones c WHERE c.id_solicitud = s.id LIMIT 1) as fecha_calificacion_usuario,
+          a.fecha_asignacion,
+          a.fecha_inicio,
+          a.fecha_fin as fecha_finalizacion,
+          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(a.fecha_inicio, a.fecha_fin, CURRENT_TIMESTAMP) - a.fecha_asignacion))))::int as segundos_desde_asignacion,
+          (SELECT GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (MIN(ax.fecha_asignacion) - s.created_at))))::int
+           FROM soporte.soporte_asignaciones ax
+           INNER JOIN soporte.soporte_solicitud_items six ON six.id = ax.id_solicitud_item
+           WHERE six.id_solicitud = s.id
+           HAVING COUNT(*) > 0) as segundos_hasta_asignacion,
+          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', p.nombres, p.p_apellido, p.s_apellido)), ''), u.name) as nombre_tecnico,
+          (SELECT STRING_AGG(DISTINCT NULLIF(TRIM(si2.descripcion), ''), ' | ')
+           FROM soporte.soporte_solicitud_items si2
+           WHERE si2.id_solicitud = s.id) as descripcion_problema
+        FROM soporte.soporte_asignaciones a
+        INNER JOIN soporte.soporte_solicitud_items si ON a.id_solicitud_item = si.id
+        INNER JOIN soporte.soporte_solicitudes s ON si.id_solicitud = s.id
+        LEFT JOIN administracion.users u ON u.id = a.id_soporte
+        LEFT JOIN administracion.persona p ON p.id = u.id_persona
+        LEFT JOIN administracion.users us ON us.id = s.id_usuario
+        LEFT JOIN administracion.persona ps ON ps.id = us.id_persona
+        WHERE a.id_soporte = $1
+          AND a.estado = 'FINALIZADA'
+          ${whereFecha}
+        ORDER BY COALESCE(a.fecha_fin, a.fecha_asignacion, s.created_at) DESC
+      `;
+      filasBase = await this.dataSource.query(query, params);
+    }
+
+    return filasBase;
   }
 
 }

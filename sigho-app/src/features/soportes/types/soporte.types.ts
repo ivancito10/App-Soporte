@@ -89,6 +89,7 @@ export interface TicketSoporte {
     tipo_mime_acta?: string;
     nombre_tecnico?: string;
     calificacion_usuario?: 'MUY_BIEN' | 'BIEN' | 'MAL' | null;
+    comentario_calificacion_usuario?: string | null;
     fecha_calificacion_usuario?: string | null;
     ultima_reasignacion_motivo?: string;
 }

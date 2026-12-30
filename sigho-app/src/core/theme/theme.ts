@@ -1,23 +1,36 @@
 export const theme = {
     colors: {
-        // Colores extraídos de la app institucional SigHov2
-        primary: '#2B548F', // Azul institucional (Cabeceras, botones principales, barra inferior)
-        secondary: '#189C63', // Verde (Usado en botones como "Nueva Cita" o "Disponibles")
-        background: '#F5F7FA', // Gris muy claro para el fondo de la aplicación
-        surface: '#FFFFFF', // Blanco puro para las tarjetas (Cards)
+        // Paleta institucional SSU La Paz: azul marino en navegación + rojo vino en acciones.
+        // Mantener ambos tonos separados evita que las pantallas internas parezcan una pantalla de alerta.
+        headerBg: '#173D70', // Azul institucional para cabeceras y barra de estado
+        primary: '#173D70', // Azul institucional para íconos, botones y navegación
+        primaryDark: '#102D55', // Variante oscura para acentos y ondas
+        primarySoft: '#EAF1FA', // Azul muy claro para fondos secundarios e informativos
+        activeRed: '#B8324B', // Rojo vino para pendientes, filtros y selección activa
+        activeRedDark: '#8F2338', // Variante profunda para estado presionado
+        accentRed: '#B8324B', // Alias rojo vino institucional
+        accentRedSoft: '#FEE2E2', // Fondo suave para badges de prioridad ALTA/URGENTE
+        secondaryBlue: '#173D70', // Azul institucional SSU
+        secondaryBlueDark: '#102D55', // Azul marino SSU de apoyo
+        secondarySky: '#29ABE2', // Celeste acero de apoyo (armonía con SigHov2)
+        surfaceSoft: '#EAF1FA', // Fondo azul muy suave para botones secundarios (Huella / Face ID)
+        secondary: '#173D70', // Azul institucional
+        success: '#1D6F42', // Verde para Exportar Excel y estado Finalizada
+        background: '#EAF1FA', // Azul muy claro para el fondo general
+        surface: '#FFFFFF', // Blanco puro para tarjetas y formularios
 
         // Textos
-        textPrimary: '#333333', // Gris oscuro para lectura
-        textSecondary: '#666666', // Gris medio para subtítulos o fechas
-        textLight: '#FFFFFF', // Texto blanco sobre botones azules/verdes
+        textPrimary: '#25364D', // Gris azulado para títulos y lectura principal
+        textSecondary: '#52647A', // Variante suave para subtítulos y fechas
+        textLight: '#FFFFFF', // Texto blanco sobre fondos oscuros/azules/rojos
 
-        // Estados (Para las etiquetas de los tickets de soporte)
-        danger: '#E74C3C', // Rojo para "Suspendido" o Alta Prioridad
-        warning: '#F39C12', // Naranja para En Proceso
-        info: '#3498DB', // Azul claro para Total Fichas / Asignado
+        // Estados (Etiquetas de tickets de soporte)
+        danger: '#C81D25', // Rojo Carmesí SSU para alertas y alta prioridad
+        warning: '#F39C12', // Naranja para En Proceso / prioridad media
+        info: '#173D70', // Azul institucional para estados informativos
 
         // Bordes
-        border: '#E0E0E0',
+        border: '#E2E8F0',
     },
     spacing: {
         xs: 4,

@@ -87,6 +87,9 @@ export const MenuLateralModal = ({
                     paddingTop: Math.max(insets.top, Platform.OS === 'web' ? 24 : 12),
                     paddingBottom: Math.max(insets.bottom, 16),
                 }]}>
+                    {/* Línea superior institucional en Rojo Carmesí SSU */}
+                    <View style={styles.drawerTopAccent} />
+
                     {/* Cabecera del menú lateral */}
                     <View style={styles.drawerHeader}>
                         <Image
@@ -98,6 +101,11 @@ export const MenuLateralModal = ({
                         <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
                             <Text style={styles.closeBtnText}>✕</Text>
                         </TouchableOpacity>
+                    </View>
+                    {/* Borde inferior bicolor institucional (#173D70 + #C81D25) */}
+                    <View style={styles.drawerBicolorDivider}>
+                        <View style={styles.drawerBicolorBlue} />
+                        <View style={styles.drawerBicolorRed} />
                     </View>
 
                     <View style={styles.profileCard}>
@@ -216,28 +224,48 @@ const styles = StyleSheet.create({
         flex: 1,
         height: '100%',
     },
+    drawerTopAccent: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 3,
+        backgroundColor: theme.colors.accentRed,
+    },
     drawerHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingBottom: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: '#edf2f7',
+        paddingBottom: 14,
+    },
+    drawerBicolorDivider: {
+        flexDirection: 'row',
+        height: 3,
+        borderRadius: 2,
+        overflow: 'hidden',
+    },
+    drawerBicolorBlue: {
+        flex: 7,
+        backgroundColor: theme.colors.primary,
+    },
+    drawerBicolorRed: {
+        flex: 3,
+        backgroundColor: theme.colors.accentRed,
     },
     logo: { width: 140, height: 52 },
     profileCard: {
         flexDirection: 'row', alignItems: 'center', gap: 10,
         marginTop: 14, padding: 11, borderRadius: 14,
-        backgroundColor: '#f1f6fc', borderWidth: 1, borderColor: '#dce7f5',
+        backgroundColor: '#F1F6FC', borderWidth: 1, borderColor: '#DCE7F5',
     },
     avatar: {
         width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colors.primary,
         alignItems: 'center', justifyContent: 'center',
     },
     profileInfo: { flex: 1 },
-    profileEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8, color: '#64748b' },
-    profileName: { marginTop: 2, fontSize: 15, fontWeight: '700', color: '#1e293b' },
-    profileRole: { marginTop: 2, fontSize: 12, fontWeight: '600', color: theme.colors.primary },
+    profileEyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8, color: '#52647A' },
+    profileName: { marginTop: 2, fontSize: 15, fontWeight: '700', color: '#0F172A' },
+    profileRole: { marginTop: 2, fontSize: 12, fontWeight: '700', color: theme.colors.secondaryBlue },
     closeBtn: {
         width: 34,
         height: 34,
@@ -259,7 +287,7 @@ const styles = StyleSheet.create({
     },
     drawerSubtitle: {
         fontSize: 13,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 4,
         marginBottom: 14,
     },
@@ -284,7 +312,7 @@ const styles = StyleSheet.create({
     },
     roleSubtitle: {
         fontSize: 11,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 4,
         lineHeight: 15,
     },

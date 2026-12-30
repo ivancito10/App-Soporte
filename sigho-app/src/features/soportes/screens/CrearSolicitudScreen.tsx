@@ -21,6 +21,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { guardarItem, obtenerItem } from '../../../core/utils/storage';
 import { AppIcon, NombreIcono } from '../../../core/components/AppIcon';
 import { AppAlert } from '../../../core/components/AlertaGlobalModal';
+import { theme } from '../../../core/theme/theme';
+import { OndaInstitucional } from '../../../core/components/OndaInstitucional';
 import { useCrearSolicitud } from '../hooks/useCrearSolicitud';
 import { CrearSolicitudPayload } from '../types/soporte.types';
 import { obtenerSedes, obtenerConsultoriosPorSede } from '../api/soporte.service';
@@ -58,14 +60,15 @@ export const CrearSolicitudScreen = () => {
 
     const [modalPisoVisible, setModalPisoVisible] = useState(false);
 
-    // Estados locales para el formulario de ubicación (3 TextInput editables)
+    // Estados locales para el formulario de ubicación
     const [piso, setPiso] = useState('');
+    const [tipoUbicacion, setTipoUbicacion] = useState<'oficina' | 'consultorio'>('oficina');
     const [oficina, setOficina] = useState('');
     const [consultorio, setConsultorio] = useState('');
     const [ubicacionesGuardadas, setUbicacionesGuardadas] = useState<UbicacionGuardada[]>([]);
 
     // Estados locales para el ítem del problema
-    const [tipoSoporte, setTipoSoporte] = useState<number>(1);
+    const [tipoSoporte, setTipoSoporte] = useState<number | null>(null);
     const [tiposSoporte, setTiposSoporte] = useState<Array<{ id: number; nombre: string; opciones: Array<{ id: number; nombre: string }> }>>([]);
     const [opcionSoporte, setOpcionSoporte] = useState<{ id: number; nombre: string } | null>(null);
     const [opcionesSoporteVisibles, setOpcionesSoporteVisibles] = useState(true);
@@ -80,6 +83,8 @@ export const CrearSolicitudScreen = () => {
     const [errores, setErrores] = useState<{
         piso?: string;
         oficina?: string;
+        consultorio?: string;
+        tipoSoporte?: string;
         descripcion?: string;
         opcionSoporte?: string;
     }>({});
@@ -103,7 +108,6 @@ export const CrearSolicitudScreen = () => {
                     nombre: String(tipo.nombre),
                     opciones: (tipo.opciones || []).filter((opcion: any) => opcion.estado !== false),
                 })));
-                if (datos.length > 0) setTipoSoporte(Number(datos[0].id));
             })
             .catch((error) => console.error('Error al cargar categorías de soporte:', error));
     }, []);
@@ -223,10 +227,33 @@ export const CrearSolicitudScreen = () => {
         }
     };
 
+    const cambiarTipoUbicacion = (nuevoTipo: 'oficina' | 'consultorio') => {
+        if (nuevoTipo === tipoUbicacion) return;
+        setTipoUbicacion(nuevoTipo);
+        if (nuevoTipo === 'oficina') {
+            setConsultorio('');
+            setErrores((prev) => {
+                const next = { ...prev };
+                delete next.consultorio;
+                return next;
+            });
+        } else {
+            setOficina('');
+            setMostrarConsultorios(true);
+            setErrores((prev) => {
+                const next = { ...prev };
+                delete next.oficina;
+                return next;
+            });
+        }
+    };
+
     const seleccionarUbicacionGuardada = (u: UbicacionGuardada) => {
+        const esConsultorio = Boolean(u.consultorio && !u.oficina);
+        setTipoUbicacion(esConsultorio ? 'consultorio' : 'oficina');
         setPiso(u.piso);
-        setOficina(u.oficina);
-        setConsultorio(u.consultorio);
+        setOficina(esConsultorio ? '' : u.oficina);
+        setConsultorio(esConsultorio ? u.consultorio : '');
         setMostrarConsultorios(!u.consultorio);
         setIdSedeSeleccionada(null);
         setConsultorios([]);
@@ -246,12 +273,20 @@ export const CrearSolicitudScreen = () => {
             const next = { ...prev };
             delete next.piso;
             delete next.oficina;
+            delete next.consultorio;
             return next;
         });
     };
 
     const manejarEnvio = () => {
-        const nuevosErrores: { piso?: string; oficina?: string; descripcion?: string; opcionSoporte?: string } = {};
+        const nuevosErrores: {
+            piso?: string;
+            oficina?: string;
+            consultorio?: string;
+            tipoSoporte?: string;
+            descripcion?: string;
+            opcionSoporte?: string;
+        } = {};
         const listaMensajes: string[] = [];
 
         if (!piso.trim()) {
@@ -259,24 +294,41 @@ export const CrearSolicitudScreen = () => {
             listaMensajes.push('• Piso requerido');
         }
 
+        if (tipoUbicacion === 'oficina' && !oficina.trim()) {
+            nuevosErrores.oficina = 'Indica la oficina donde se requiere la atención';
+            listaMensajes.push('• Oficina requerida');
+        }
+
+        if (tipoUbicacion === 'consultorio' && !consultorio.trim()) {
+            nuevosErrores.consultorio = 'Indica o selecciona el consultorio';
+            listaMensajes.push('• Consultorio requerido');
+        }
+
+        if (tipoSoporte === null) {
+            nuevosErrores.tipoSoporte = 'Selecciona el tipo de problema';
+            listaMensajes.push('• Tipo de problema');
+        }
+
         if (!descripcion.trim()) {
             nuevosErrores.descripcion = 'Describe brevemente el problema presentado';
             listaMensajes.push('• Descripción detallada del problema');
         }
 
-        const opcionesDelTipo = tiposSoporte.find((tipo) => tipo.id === tipoSoporte)?.opciones || [];
+        const opcionesDelTipo = tipoSoporte !== null
+            ? (tiposSoporte.find((tipo) => tipo.id === tipoSoporte)?.opciones || [])
+            : [];
         if (opcionesDelTipo.length > 0 && !opcionSoporte) {
             nuevosErrores.opcionSoporte = 'Selecciona el equipo o servicio que presenta el problema';
             listaMensajes.push('• Opción de soporte');
         }
 
-        if (Object.keys(nuevosErrores).length > 0) {
+        if (Object.keys(nuevosErrores).length > 0 || tipoSoporte === null) {
             setErrores(nuevosErrores);
             setMensajeAlerta('Por favor completa todos los campos obligatorios marcados en rojo.');
 
             AppAlert.alert('Faltan datos', 'Por favor completa los campos marcados en rojo.');
 
-            if (nuevosErrores.piso) {
+            if (nuevosErrores.piso || nuevosErrores.oficina || nuevosErrores.consultorio) {
                 scrollViewRef.current?.scrollTo({ y: 0, animated: true });
             }
             return;
@@ -285,14 +337,19 @@ export const CrearSolicitudScreen = () => {
         setErrores({});
         setMensajeAlerta(null);
 
+        const oficinaFinal = tipoUbicacion === 'oficina' ? oficina.trim() : '';
+        const consultorioFinal = tipoUbicacion === 'consultorio' ? consultorio.trim() : '';
+
         const ubicacionActual: UbicacionGuardada = {
             piso: piso.trim(),
-            oficina: oficina.trim(),
-            consultorio: consultorio.trim(),
+            oficina: oficinaFinal,
+            consultorio: consultorioFinal,
         };
 
         const payload: CrearSolicitudPayload = {
-            ...ubicacionActual,
+            piso: piso.trim(),
+            oficina: oficinaFinal || undefined,
+            consultorio: consultorioFinal || undefined,
             items: [
                 {
                     id_tipo_soporte: tipoSoporte,
@@ -304,7 +361,10 @@ export const CrearSolicitudScreen = () => {
         enviarSolicitud(payload, async () => {
             await guardarUbicacionEnHistorial(ubicacionActual);
             AppAlert.alert('¡Solicitud Enviada!', 'Tu solicitud de soporte ha sido registrada y está lista para ser atendida.');
-            navigation.goBack();
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'PENDIENTES',
+                solicitudCreadaTs: Date.now(),
+            });
         }, imagenProblemaUri);
     };
 
@@ -352,14 +412,8 @@ export const CrearSolicitudScreen = () => {
                     {/* Espaciador simétrico derecho para centrar perfectamente el título */}
                     <View style={styles.headerSpacerRight} />
                 </View>
-
-                {/* Onda superior curva en el borde inferior */}
-                <Image
-                    source={require('../../../../assets/ondas-superiores.png')}
-                    style={styles.headerBottomWave}
-                    resizeMode="stretch"
-                />
             </View>
+            <OndaInstitucional posicion="arriba" />
 
             {/* CONTENEDOR CON EVITACIÓN DE TECLADO */}
             <KeyboardAvoidingView
@@ -442,7 +496,7 @@ export const CrearSolicitudScreen = () => {
                                                     <AppIcon
                                                         name={esSeleccionada ? 'check' : 'pin'}
                                                         size={13}
-                                                        color={esSeleccionada ? '#1d5bbf' : '#64748b'}
+                                                        color={esSeleccionada ? '#1d5bbf' : '#52647A'}
                                                     />
                                                     <Text
                                                         style={[
@@ -482,7 +536,7 @@ export const CrearSolicitudScreen = () => {
                                         <AppIcon
                                             name="home"
                                             size={17}
-                                            color={errores.piso ? '#dc2626' : campoEnfocado === 'piso' ? '#1d5bbf' : '#64748b'}
+                                            color={errores.piso ? '#B8324B' : campoEnfocado === 'piso' ? '#1d5bbf' : '#52647A'}
                                         />
                                     </View>
                                     <TextInput
@@ -520,150 +574,256 @@ export const CrearSolicitudScreen = () => {
                                 </View>
                                 {Boolean(errores.piso) && (
                                     <View style={styles.errorHelperRow}>
-                                        <AppIcon name="alert" size={13} color="#dc2626" />
+                                        <AppIcon name="alert" size={13} color="#B8324B" />
                                         <Text style={styles.errorTextHelper}>{errores.piso}</Text>
                                     </View>
                                 )}
                             </View>
 
-                            {/* 2. CAMPO CONSULTORIO (HÍBRIDO: TEXTO LIBRE + CHIPS ASISTIDOS DEL PISO) */}
+                            {/* SELECTOR TIPO DE UBICACIÓN: OFICINA / CONSULTORIO */}
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>
-                                    Consultorio <Text style={styles.optionalTag}>(Opcional)</Text>
+                                    Tipo de ambiente <Text style={styles.requiredAsterisk}>*</Text>
                                 </Text>
-                                <View style={[
-                                    styles.inputWithIconWrapper,
-                                    campoEnfocado === 'consultorio' && styles.inputWithIconWrapperFocused
-                                ]}>
-                                    <View style={styles.inputIconPrefix}>
-                                        <AppIcon
-                                            name="pin"
-                                            size={17}
-                                            color={campoEnfocado === 'consultorio' ? '#1d5bbf' : '#64748b'}
-                                        />
-                                    </View>
-                                    <TextInput
-                                        style={styles.textInputField}
-                                        placeholder="Ej: Consultorio 12, Sala A..."
-                                        placeholderTextColor="#94a3b8"
-                                        value={consultorio}
-                                        onChangeText={(text) => {
-                                            setConsultorio(text);
-                                        }}
-                                        onFocus={() => setCampoEnfocado('consultorio')}
-                                        onBlur={() => setCampoEnfocado(null)}
-                                        editable={!isLoading}
-                                    />
-                                    {Boolean(consultorio) && (
-                                        <TouchableOpacity
-                                            onPress={() => setConsultorio('')}
-                                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                            style={{ padding: 4 }}
-                                        >
-                                            <AppIcon name="close" size={14} color="#94a3b8" />
-                                        </TouchableOpacity>
-                                    )}
-                                </View>
-
-                                {/* INDICADOR DE CARGA DE CONSULTORIOS */}
-                                {cargandoConsultorios && (
-                                    <View style={styles.consultoriosLoadingRow}>
-                                        <ActivityIndicator size="small" color="#1d5bbf" />
-                                        <Text style={styles.consultoriosLoadingText}>Cargando consultorios del piso...</Text>
-                                    </View>
-                                )}
-
-                                {/* CHIPS SUGERIDOS DE CONSULTORIOS CUANDO idSedeSeleccionada TIENE REGISTROS */}
-                                {Boolean(!cargandoConsultorios && idSedeSeleccionada !== null && consultorios.length > 0) && (
-                                    <View style={styles.consultoriosChipsContainer}>
-                                        <TouchableOpacity
-                                            style={styles.consultoriosToggle}
-                                            onPress={() => setMostrarConsultorios((visible) => !visible)}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={styles.chipsLabel}>
-                                                {mostrarConsultorios
-                                                    ? 'Consultorios sugeridos en este piso (toca para rellenar):'
-                                                    : 'Mostrar consultorios para cambiar'}
-                                            </Text>
-                                            <Text style={styles.consultoriosToggleIcon}>{mostrarConsultorios ? '▴' : '▾'}</Text>
-                                        </TouchableOpacity>
-                                        {mostrarConsultorios && <View style={styles.chipsWrapRow}>
-                                            {consultorios.map((c) => {
-                                                const nombreSugerido = `Consultorio ${c.numero_consultorio}`;
-                                                const activo = consultorio.trim().toLowerCase() === nombreSugerido.toLowerCase();
-                                                return (
-                                                    <TouchableOpacity
-                                                        key={c.id}
-                                                        style={[
-                                                            styles.consultorioChip,
-                                                            activo && styles.consultorioChipActive,
-                                                        ]}
-                                                        onPress={() => {
-                                                            if (activo) {
-                                                                setConsultorio('');
-                                                                setMostrarConsultorios(true);
-                                                            } else {
-                                                                setConsultorio(nombreSugerido);
-                                                                setMostrarConsultorios(false);
-                                                            }
-                                                        }}
-                                                        activeOpacity={0.7}
-                                                    >
-                                                        <AppIcon
-                                                            name={activo ? 'check' : 'pin'}
-                                                            size={12}
-                                                            color={activo ? '#ffffff' : '#1d5bbf'}
-                                                        />
-                                                        <Text style={[
-                                                            styles.consultorioChipText,
-                                                            activo && styles.consultorioChipTextActive,
-                                                        ]}>
-                                                            {nombreSugerido}
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                );
-                                            })}
-                                        </View>}
-                                    </View>
-                                )}
-
-                                {/* AVISO DISCRETO EN GRIS SI EL PISO NO TIENE CONSULTORIOS */}
-                                {Boolean(!cargandoConsultorios && idSedeSeleccionada !== null && consultorios.length === 0) && (
-                                    <Text style={styles.sinConsultoriosNotice}>
-                                        Este piso no tiene consultorios registrados (solo oficinas administrativas)
-                                    </Text>
-                                )}
-                            </View>
-
-                            {/* 3. CAMPO OFICINA (OPCIONAL) */}
-                            <View style={styles.inputGroup}>
-                                <Text style={styles.inputLabel}>
-                                    Oficina <Text style={styles.optionalTag}>(Opcional)</Text>
-                                </Text>
-                                <View style={[
-                                    styles.inputWithIconWrapper,
-                                    campoEnfocado === 'oficina' && styles.inputWithIconWrapperFocused,
-                                ]}>
-                                    <View style={styles.inputIconPrefix}>
+                                <View style={styles.locationToggleRow}>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.locationToggleBtn,
+                                            tipoUbicacion === 'oficina' && styles.locationToggleBtnActive,
+                                        ]}
+                                        onPress={() => cambiarTipoUbicacion('oficina')}
+                                        disabled={isLoading}
+                                        activeOpacity={0.8}
+                                    >
                                         <AppIcon
                                             name="document"
-                                            size={17}
-                                            color={campoEnfocado === 'oficina' ? '#1d5bbf' : '#64748b'}
+                                            size={15}
+                                            color={tipoUbicacion === 'oficina' ? '#ffffff' : '#475569'}
                                         />
-                                    </View>
-                                    <TextInput
-                                        style={styles.textInputField}
-                                        placeholder="Ej: Contabilidad, RRHH, Plataforma..."
-                                        placeholderTextColor="#94a3b8"
-                                        value={oficina}
-                                        onChangeText={setOficina}
-                                        onFocus={() => setCampoEnfocado('oficina')}
-                                        onBlur={() => setCampoEnfocado(null)}
-                                        editable={!isLoading}
-                                    />
+                                        <Text
+                                            style={[
+                                                styles.locationToggleText,
+                                                tipoUbicacion === 'oficina' && styles.locationToggleTextActive,
+                                            ]}
+                                        >
+                                            Oficina
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.locationToggleBtn,
+                                            tipoUbicacion === 'consultorio' && styles.locationToggleBtnActive,
+                                        ]}
+                                        onPress={() => cambiarTipoUbicacion('consultorio')}
+                                        disabled={isLoading}
+                                        activeOpacity={0.8}
+                                    >
+                                        <AppIcon
+                                            name="pin"
+                                            size={15}
+                                            color={tipoUbicacion === 'consultorio' ? '#ffffff' : '#475569'}
+                                        />
+                                        <Text
+                                            style={[
+                                                styles.locationToggleText,
+                                                tipoUbicacion === 'consultorio' && styles.locationToggleTextActive,
+                                            ]}
+                                        >
+                                            Consultorio
+                                        </Text>
+                                    </TouchableOpacity>
                                 </View>
                             </View>
+
+                            {/* 2. CAMPO OFICINA (OBLIGATORIO CUANDO tipoUbicacion === 'oficina') */}
+                            {tipoUbicacion === 'oficina' && (
+                                <View style={styles.inputGroup}>
+                                    <Text style={styles.inputLabel}>
+                                        Oficina <Text style={styles.requiredAsterisk}>*</Text>
+                                    </Text>
+                                    <View style={[
+                                        styles.inputWithIconWrapper,
+                                        campoEnfocado === 'oficina' && styles.inputWithIconWrapperFocused,
+                                        Boolean(errores.oficina) && styles.inputWithIconWrapperError,
+                                    ]}>
+                                        <View style={styles.inputIconPrefix}>
+                                            <AppIcon
+                                                name="document"
+                                                size={17}
+                                                color={errores.oficina ? '#B8324B' : campoEnfocado === 'oficina' ? '#1d5bbf' : '#52647A'}
+                                            />
+                                        </View>
+                                        <TextInput
+                                            style={styles.textInputField}
+                                            placeholder="Ej: Contabilidad, RRHH, Plataforma..."
+                                            placeholderTextColor="#94a3b8"
+                                            value={oficina}
+                                            onChangeText={(text) => {
+                                                setOficina(text);
+                                                if (errores.oficina) {
+                                                    setErrores((prev) => {
+                                                        const next = { ...prev };
+                                                        delete next.oficina;
+                                                        return next;
+                                                    });
+                                                }
+                                            }}
+                                            onFocus={() => setCampoEnfocado('oficina')}
+                                            onBlur={() => setCampoEnfocado(null)}
+                                            editable={!isLoading}
+                                        />
+                                        {Boolean(oficina) && (
+                                            <TouchableOpacity
+                                                onPress={() => setOficina('')}
+                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                style={{ padding: 4 }}
+                                            >
+                                                <AppIcon name="close" size={14} color="#94a3b8" />
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                    {Boolean(errores.oficina) && (
+                                        <View style={styles.errorHelperRow}>
+                                            <AppIcon name="alert" size={13} color="#B8324B" />
+                                            <Text style={styles.errorTextHelper}>{errores.oficina}</Text>
+                                        </View>
+                                    )}
+                                </View>
+                            )}
+
+                            {/* 3. CAMPO CONSULTORIO (OBLIGATORIO CUANDO tipoUbicacion === 'consultorio') */}
+                            {tipoUbicacion === 'consultorio' && (
+                                <View style={styles.inputGroup}>
+                                    <Text style={styles.inputLabel}>
+                                        Consultorio <Text style={styles.requiredAsterisk}>*</Text>
+                                    </Text>
+                                    <View style={[
+                                        styles.inputWithIconWrapper,
+                                        campoEnfocado === 'consultorio' && styles.inputWithIconWrapperFocused,
+                                        Boolean(errores.consultorio) && styles.inputWithIconWrapperError,
+                                    ]}>
+                                        <View style={styles.inputIconPrefix}>
+                                            <AppIcon
+                                                name="pin"
+                                                size={17}
+                                                color={errores.consultorio ? '#B8324B' : campoEnfocado === 'consultorio' ? '#1d5bbf' : '#52647A'}
+                                            />
+                                        </View>
+                                        <TextInput
+                                            style={styles.textInputField}
+                                            placeholder="Ej: Consultorio 12, Sala A..."
+                                            placeholderTextColor="#94a3b8"
+                                            value={consultorio}
+                                            onChangeText={(text) => {
+                                                setConsultorio(text);
+                                                if (errores.consultorio) {
+                                                    setErrores((prev) => {
+                                                        const next = { ...prev };
+                                                        delete next.consultorio;
+                                                        return next;
+                                                    });
+                                                }
+                                            }}
+                                            onFocus={() => setCampoEnfocado('consultorio')}
+                                            onBlur={() => setCampoEnfocado(null)}
+                                            editable={!isLoading}
+                                        />
+                                        {Boolean(consultorio) && (
+                                            <TouchableOpacity
+                                                onPress={() => setConsultorio('')}
+                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                                style={{ padding: 4 }}
+                                            >
+                                                <AppIcon name="close" size={14} color="#94a3b8" />
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                    {Boolean(errores.consultorio) && (
+                                        <View style={styles.errorHelperRow}>
+                                            <AppIcon name="alert" size={13} color="#B8324B" />
+                                            <Text style={styles.errorTextHelper}>{errores.consultorio}</Text>
+                                        </View>
+                                    )}
+
+                                    {/* INDICADOR DE CARGA DE CONSULTORIOS */}
+                                    {cargandoConsultorios && (
+                                        <View style={styles.consultoriosLoadingRow}>
+                                            <ActivityIndicator size="small" color="#1d5bbf" />
+                                            <Text style={styles.consultoriosLoadingText}>Cargando consultorios del piso...</Text>
+                                        </View>
+                                    )}
+
+                                    {/* CHIPS SUGERIDOS DE CONSULTORIOS CUANDO idSedeSeleccionada TIENE REGISTROS */}
+                                    {Boolean(!cargandoConsultorios && idSedeSeleccionada !== null && consultorios.length > 0) && (
+                                        <View style={styles.consultoriosChipsContainer}>
+                                            <TouchableOpacity
+                                                style={styles.consultoriosToggle}
+                                                onPress={() => setMostrarConsultorios((visible) => !visible)}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Text style={styles.chipsLabel}>
+                                                    {mostrarConsultorios
+                                                        ? 'Consultorios sugeridos en este piso (toca para rellenar):'
+                                                        : 'Mostrar consultorios para cambiar'}
+                                                </Text>
+                                                <Text style={styles.consultoriosToggleIcon}>{mostrarConsultorios ? '▴' : '▾'}</Text>
+                                            </TouchableOpacity>
+                                            {mostrarConsultorios && <View style={styles.chipsWrapRow}>
+                                                {consultorios.map((c) => {
+                                                    const nombreSugerido = `Consultorio ${c.numero_consultorio}`;
+                                                    const activo = consultorio.trim().toLowerCase() === nombreSugerido.toLowerCase();
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={c.id}
+                                                            style={[
+                                                                styles.consultorioChip,
+                                                                activo && styles.consultorioChipActive,
+                                                            ]}
+                                                            onPress={() => {
+                                                                if (activo) {
+                                                                    setConsultorio('');
+                                                                    setMostrarConsultorios(true);
+                                                                } else {
+                                                                    setConsultorio(nombreSugerido);
+                                                                    setMostrarConsultorios(false);
+                                                                    if (errores.consultorio) {
+                                                                        setErrores((prev) => {
+                                                                            const next = { ...prev };
+                                                                            delete next.consultorio;
+                                                                            return next;
+                                                                        });
+                                                                    }
+                                                                }
+                                                            }}
+                                                            activeOpacity={0.7}
+                                                        >
+                                                            <AppIcon
+                                                                name={activo ? 'check' : 'pin'}
+                                                                size={12}
+                                                                color={activo ? '#ffffff' : '#1d5bbf'}
+                                                            />
+                                                            <Text style={[
+                                                                styles.consultorioChipText,
+                                                                activo && styles.consultorioChipTextActive,
+                                                            ]}>
+                                                                {nombreSugerido}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>}
+                                        </View>
+                                    )}
+
+                                    {/* AVISO DISCRETO EN GRIS SI EL PISO NO TIENE CONSULTORIOS */}
+                                    {Boolean(!cargandoConsultorios && idSedeSeleccionada !== null && consultorios.length === 0) && (
+                                        <Text style={styles.sinConsultoriosNotice}>
+                                            Este piso no tiene consultorios registrados en catálogo; puedes escribir el nombre manualmente o cambiar a Oficina.
+                                        </Text>
+                                    )}
+                                </View>
+                            )}
 
                         </View>
 
@@ -682,6 +842,7 @@ export const CrearSolicitudScreen = () => {
                             <Text style={styles.inputLabel}>
                                 ¿Qué tipo de problema tienes? <Text style={styles.requiredAsterisk}>*</Text>
                             </Text>
+                            {errores.tipoSoporte && <Text style={styles.errorTextHelper}>{errores.tipoSoporte}</Text>}
 
                             {/* TARJETAS SELECCIONABLES CON CHECK A LA DERECHA */}
                             <View style={styles.categoriesContainer}>
@@ -698,6 +859,12 @@ export const CrearSolicitudScreen = () => {
                                                 setTipoSoporte(tipo.id);
                                                 setOpcionSoporte(null);
                                                 setOpcionesSoporteVisibles(true);
+                                                setErrores((prev) => {
+                                                    const next = { ...prev };
+                                                    delete next.tipoSoporte;
+                                                    delete next.opcionSoporte;
+                                                    return next;
+                                                });
                                             }}
                                             disabled={isLoading}
                                             activeOpacity={0.8}
@@ -706,7 +873,7 @@ export const CrearSolicitudScreen = () => {
                                                 <AppIcon
                                                     name={ICONOS_TIPO[tipo.id] || 'gear'}
                                                     size={19}
-                                                    color={activo ? '#1d5bbf' : '#64748b'}
+                                                    color={activo ? '#1d5bbf' : '#52647A'}
                                                 />
                                             </View>
 
@@ -775,7 +942,7 @@ export const CrearSolicitudScreen = () => {
                                         <Image source={{ uri: imagenProblemaUri }} style={styles.problemImagePreview} />
                                         <Text style={styles.problemImageSelected}>Imagen lista para adjuntar</Text>
                                         <TouchableOpacity onPress={() => setImagenProblemaUri(null)} style={{ padding: 8 }}>
-                                            <AppIcon name="close" size={16} color="#64748b" />
+                                            <AppIcon name="close" size={16} color="#52647A" />
                                         </TouchableOpacity>
                                     </View>
                                 )}
@@ -829,7 +996,7 @@ export const CrearSolicitudScreen = () => {
                                 </View>
                                 {Boolean(errores.descripcion) && (
                                     <View style={styles.errorHelperRow}>
-                                        <AppIcon name="alert" size={13} color="#dc2626" />
+                                        <AppIcon name="alert" size={13} color="#B8324B" />
                                         <Text style={styles.errorTextHelper}>{errores.descripcion}</Text>
                                     </View>
                                 )}
@@ -840,7 +1007,7 @@ export const CrearSolicitudScreen = () => {
                         {mensajeAlerta && (
                             <View style={styles.alertBanner}>
                                 <View style={styles.alertBannerIcon}>
-                                    <AppIcon name="alert" size={18} color="#dc2626" />
+                                    <AppIcon name="alert" size={18} color="#B8324B" />
                                 </View>
                                 <Text style={styles.alertBannerText}>{mensajeAlerta}</Text>
                             </View>
@@ -864,16 +1031,8 @@ export const CrearSolicitudScreen = () => {
                         </TouchableOpacity>
                     </View>
 
-                    {/* 6. ONDAS INFERIORES DECORATIVAS (OCULTAS MIENTRAS EL TECLADO ESTÁ ABIERTO) */}
-                    {!tecladoVisible && (
-                        <View style={styles.bottomWavesWrapper} pointerEvents="none">
-                            <Image
-                                source={require('../../../../assets/ondas-inferiores.png')}
-                                style={styles.bottomWavesImg}
-                                resizeMode="stretch"
-                            />
-                        </View>
-                    )}
+                    {/* 6. ONDA AZUL INFERIOR (OCULTA MIENTRAS EL TECLADO ESTÁ ABIERTO) */}
+                    {!tecladoVisible && <OndaInstitucional posicion="abajo" />}
                 </ScrollView>
             </KeyboardAvoidingView>
 
@@ -901,7 +1060,7 @@ export const CrearSolicitudScreen = () => {
                                 style={styles.modalCloseBtn}
                                 onPress={() => setModalPisoVisible(false)}
                             >
-                                <AppIcon name="close" size={16} color="#64748b" />
+                                <AppIcon name="close" size={16} color="#52647A" />
                             </TouchableOpacity>
                         </View>
 
@@ -960,8 +1119,8 @@ const styles = StyleSheet.create({
         backgroundColor: '#f4f7fb',
     },
     topHeader: {
-        backgroundColor: '#164a96',
-        paddingBottom: 0,
+        backgroundColor: theme.colors.headerBg,
+        paddingBottom: 6,
         position: 'relative',
     },
     topBarRow: {
@@ -1033,7 +1192,7 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#1d5bbf',
+        backgroundColor: '#173D70',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 14,
@@ -1045,7 +1204,7 @@ const styles = StyleSheet.create({
     },
     sectionBannerSub: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
     },
     // Tarjetas del formulario
@@ -1074,7 +1233,7 @@ const styles = StyleSheet.create({
         width: 34,
         height: 34,
         borderRadius: 8,
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 10,
@@ -1086,7 +1245,7 @@ const styles = StyleSheet.create({
     },
     cardHeaderSub: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 1,
     },
     // Chips de ubicaciones guardadas
@@ -1115,7 +1274,7 @@ const styles = StyleSheet.create({
     },
     savedChipRowActive: {
         borderColor: '#1d5bbf',
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
         borderWidth: 1.5,
     },
     savedChipText: {
@@ -1157,7 +1316,7 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     requiredAsterisk: {
-        color: '#dc2626',
+        color: '#B8324B',
         fontWeight: 'bold',
     },
     optionalTag: {
@@ -1192,7 +1351,7 @@ const styles = StyleSheet.create({
     },
     errorTextHelper: {
         fontSize: 12,
-        color: '#dc2626',
+        color: '#B8324B',
         fontWeight: '500',
         marginLeft: 6,
     },
@@ -1287,7 +1446,7 @@ const styles = StyleSheet.create({
     categoryCardActive: {
         borderWidth: 1.5,
         borderColor: '#1d5bbf',
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
     },
     categoryIconCircle: {
         width: 42,
@@ -1315,7 +1474,7 @@ const styles = StyleSheet.create({
     },
     categoryDesc: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
         lineHeight: 16,
     },
@@ -1331,9 +1490,9 @@ const styles = StyleSheet.create({
     supportOptionSummary: { fontSize: 12, color: '#1d5bbf', fontWeight: '600', marginTop: -4, marginBottom: 5 },
     supportOptionsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
     problemImageBox: { marginTop: 4, marginBottom: 18, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: '#f8fafc' },
-    problemImageHint: { color: '#64748b', fontSize: 12, marginTop: -4, marginBottom: 10 },
+    problemImageHint: { color: '#52647A', fontSize: 12, marginTop: -4, marginBottom: 10 },
     problemImageActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    problemImageButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 9, backgroundColor: '#eef4ff' },
+    problemImageButton: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 9, backgroundColor: '#EAF1FA' },
     problemImageButtonText: { color: '#1d5bbf', fontSize: 12, fontWeight: '600', marginLeft: 6 },
     problemImagePreviewRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, padding: 6, borderRadius: 9, backgroundColor: '#fff' },
     problemImagePreview: { width: 54, height: 54, borderRadius: 7, backgroundColor: '#e2e8f0' },
@@ -1349,11 +1508,11 @@ const styles = StyleSheet.create({
     },
     radioCircleActive: {
         borderWidth: 0,
-        backgroundColor: '#1d5bbf',
+        backgroundColor: '#B8324B',
     },
     // Botón de envío
     submitButton: {
-        backgroundColor: '#164a96',
+        backgroundColor: '#B8324B',
         height: 50,
         borderRadius: 26,
         alignItems: 'center',
@@ -1361,7 +1520,7 @@ const styles = StyleSheet.create({
         marginTop: 4,
         marginBottom: 28,
         elevation: 3,
-        shadowColor: '#164a96',
+        shadowColor: '#B8324B',
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.25,
         shadowRadius: 6,
@@ -1430,7 +1589,7 @@ const styles = StyleSheet.create({
     inputSelectorPillBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
         paddingHorizontal: 10,
         paddingVertical: 7,
         borderRadius: 8,
@@ -1491,8 +1650,8 @@ const styles = StyleSheet.create({
         borderRadius: 16,
     },
     consultorioChipActive: {
-        backgroundColor: '#164a96',
-        borderColor: '#164a96',
+        backgroundColor: '#B8324B',
+        borderColor: '#B8324B',
     },
     consultorioChipText: {
         fontSize: 12,
@@ -1506,7 +1665,7 @@ const styles = StyleSheet.create({
     },
     sinConsultoriosNotice: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 6,
         marginLeft: 4,
         fontStyle: 'italic',
@@ -1593,7 +1752,7 @@ const styles = StyleSheet.create({
     },
     modalSelectorSub: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
     },
     modalCloseBtn: {
@@ -1620,7 +1779,7 @@ const styles = StyleSheet.create({
         marginBottom: 8,
     },
     modalOptionRowActive: {
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
         borderColor: '#1d5bbf',
         borderWidth: 1.5,
     },
@@ -1645,5 +1804,39 @@ const styles = StyleSheet.create({
     modalOptionTextActive: {
         color: '#1d5bbf',
         fontWeight: 'bold',
+    },
+    locationToggleRow: {
+        flexDirection: 'row',
+        backgroundColor: '#f1f5f9',
+        borderRadius: 12,
+        padding: 4,
+        gap: 6,
+    },
+    locationToggleBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 10,
+        borderRadius: 9,
+        backgroundColor: 'transparent',
+    },
+    locationToggleBtnActive: {
+        backgroundColor: '#B8324B',
+        elevation: 2,
+        shadowColor: '#B8324B',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.22,
+        shadowRadius: 4,
+    },
+    locationToggleText: {
+        fontSize: 13.5,
+        fontWeight: '600',
+        color: '#475569',
+    },
+    locationToggleTextActive: {
+        color: '#ffffff',
+        fontWeight: '700',
     },
 });

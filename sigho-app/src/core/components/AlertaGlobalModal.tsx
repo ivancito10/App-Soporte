@@ -108,7 +108,7 @@ const PALETA_POR_TIPO: Record<
     },
     error: {
         icono: 'close',
-        colorPrincipal: '#dc2626',
+        colorPrincipal: '#B8324B',
         fondoSuave: '#fee2e2',
         haloExterior: '#fef2f2',
         borde: '#fecaca',
@@ -122,7 +122,7 @@ const PALETA_POR_TIPO: Record<
     },
     info: {
         icono: 'bell',
-        colorPrincipal: '#164a96',
+        colorPrincipal: '#173D70',
         fondoSuave: '#dbeafe',
         haloExterior: '#eff6ff',
         borde: '#bfdbfe',
@@ -234,10 +234,10 @@ export const AlertaGlobalModal = () => {
                                 const bgColor = esCancelar
                                     ? '#f1f5f9'
                                     : esDestructivo
-                                    ? '#dc2626'
+                                    ? '#B8324B'
                                     : tipo === 'success'
                                     ? '#16a34a'
-                                    : '#164a96';
+                                    : '#173D70';
                                 const textColor = esCancelar ? '#475569' : '#ffffff';
 
                                 return (

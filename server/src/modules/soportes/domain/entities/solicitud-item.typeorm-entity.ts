@@ -1,6 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
 
-@Entity({ schema: 'administracion', name: 'soporte_solicitud_items' })
+@Entity({ schema: 'soporte', name: 'soporte_solicitud_items' })
 export class SolicitudItemTypeOrmEntity {
     @PrimaryGeneratedColumn()
     id: number;

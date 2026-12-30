@@ -1,11 +1,15 @@
 import {
-  Controller, Post, Patch, Body, Req, UseGuards, UseFilters,
-  Param, ParseIntPipe, UseInterceptors, UploadedFile, BadRequestException, ForbiddenException, Inject
+  Controller, Post, Patch, Body, Req, Res, UseGuards, UseFilters,
+  Param, ParseIntPipe, UseInterceptors, UploadedFile, BadRequestException, ForbiddenException, UnauthorizedException, Inject
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { JwtService } from '@nestjs/jwt';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { multerSoporteConfig } from '../config/multer-soporte.config';
 import { multerAdjuntoSolicitudConfig } from '../config/multer-adjunto-solicitud.config';
-import { AuthGuard } from '@nestjs/passport';
+import { JwtAuthGuard } from '../../../auth/infrastructure/jwt/jwt-auth.guard';
+import { Public } from '../../../auth/infrastructure/jwt/public.decorator';
+import { ExcelReportService } from '../reports/excel-report.service';
 import { CreateSolicitudUseCase } from '../../application/use-cases/create-solicitud.use-case';
 import { CreateSolicitudDto } from '../../application/dtos/create-solicitud.dto';
 import { CreateSoporteManualDto } from '../../application/dtos/create-soporte-manual.dto';
@@ -22,7 +26,7 @@ import { BandejaSoporteDto } from '../../application/dtos/bandeja-soporte.dto';
 
 
 @Controller('soportes')
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(JwtAuthGuard)
 @UseFilters(SoporteExceptionFilter) // <-- Aplicado el filtro
 export class SoportesController {
   constructor(
@@ -31,6 +35,8 @@ export class SoportesController {
     private readonly reasignarUseCase: ReasignarSoporteUseCase,
     private readonly finalizarUseCase: FinalizarSoporteUseCase,
     private readonly listarBandejasUseCase: ListarBandejasUseCase,
+    private readonly jwtService: JwtService,
+    private readonly excelReportService: ExcelReportService,
 
     @Inject('SoporteRepositoryPort') private readonly soporteRepo: any,
     @Inject('NotificationServicePort') private readonly notificationService: any
@@ -162,18 +168,61 @@ export class SoportesController {
   @Post('solicitud/:id/calificacion')
   async calificarTecnico(
     @Param('id', ParseIntPipe) idSolicitud: number,
-    @Body() body: { calificacion?: string },
+    @Body() body: { calificacion?: string; comentario?: string },
     @Req() req: any,
   ) {
     const calificacion = String(body?.calificacion || '').toUpperCase();
     if (!['MUY_BIEN', 'BIEN', 'MAL'].includes(calificacion)) {
       throw new BadRequestException('Selecciona Muy bien, Bien o Mal.');
     }
+    const comentarioLimpio = typeof body?.comentario === 'string' && body.comentario.trim()
+      ? body.comentario.trim()
+      : null;
+
     const datos = await this.soporteRepo.calificarTecnico(
       idSolicitud,
       Number(req.user?.id),
       calificacion as 'MUY_BIEN' | 'BIEN' | 'MAL',
+      comentarioLimpio,
     );
+
+    const etiquetaCalificacion =
+      calificacion === 'MUY_BIEN' ? 'Muy bien' : calificacion === 'BIEN' ? 'Bien' : 'Mal';
+    const extractoComentario = comentarioLimpio
+      ? ` — "${comentarioLimpio.length > 80 ? `${comentarioLimpio.slice(0, 77)}...` : comentarioLimpio}"`
+      : '';
+    const codigo = datos?.codigo_ticket || `#${idSolicitud}`;
+
+    void (async () => {
+      try {
+        const idsOperadores: number[] = await this.soporteRepo.obtenerIdsOperadoresActivos();
+        const idUltimoTecnico = Number(datos?.id_tecnico || 0);
+        const idsDestino = Array.from(
+          new Set([
+            ...idsOperadores.filter((id) => Number.isFinite(id) && id > 0),
+            ...(idUltimoTecnico > 0 ? [idUltimoTecnico] : []),
+          ]),
+        );
+
+        if (idsDestino.length > 0) {
+          await this.notificationService.enviarNotificacion(
+            idsDestino,
+            `Calificación recibida - ${codigo}`,
+            `El usuario calificó la atención como "${etiquetaCalificacion}"${extractoComentario}.`,
+            {
+              idSolicitud: String(idSolicitud),
+              idAsignacion: String(datos?.id_asignacion ?? ''),
+              codigoTicket: String(datos?.codigo_ticket ?? ''),
+              calificacion,
+              tipoNotificacion: 'CALIFICACION_SOPORTE',
+            },
+          );
+        }
+      } catch (e: any) {
+        console.warn('Calificación guardada, pero falló la notificación en segundo plano:', e);
+      }
+    })();
+
     return { status: 201, success: true, message: 'Gracias por calificar la atención.', data: datos };
   }
 
@@ -224,10 +273,10 @@ export class SoportesController {
 
     const mensajeAlerta = `⚠️ Insistencia: El usuario de ${ubicacion} requiere atención demorada`;
 
-    // 3. Disparamos la notificación Push + Campanita hacia los Operadores y el Técnico asignado
+    // 3. Disparamos la notificación Push + Campanita hacia los Operadores y únicamente el último Técnico asignado
     const destino = response.idsDestino?.length ? response.idsDestino : response.tokensDestino;
     if (destino && destino.length > 0) {
-      this.notificationService
+      void this.notificationService
         .enviarNotificacion(
           destino,
           `⚠️ Insistencia - Ticket ${response.codigoTicket || `#${idSolicitud}`}`,
@@ -241,7 +290,7 @@ export class SoportesController {
             tipoNotificacion: 'INSISTENCIA_SOPORTE',
           },
         )
-        .catch((e: any) => console.log('Fallo notificación push en insistencia:', e));
+        .catch((e: any) => console.warn('Fallo notificación push en insistencia:', e));
     }
 
     return {
@@ -339,6 +388,50 @@ export class SoportesController {
   ) {
     const idSoporte = req.user?.id;
     const resultado = await this.soporteRepo.ponerEnProcesoSoporte(idSolicitud, idSoporte);
+
+    const codigo = resultado?.codigoTicket || `#${idSolicitud}`;
+    const idUsuarioSolicitante = resultado?.idUsuario && !resultado?.esManual ? Number(resultado.idUsuario) : 0;
+
+    void (async () => {
+      try {
+        if (idUsuarioSolicitante > 0) {
+          await this.notificationService.enviarNotificacion(
+            idUsuarioSolicitante,
+            `Soporte en proceso - ${codigo}`,
+            `Un técnico inició la atención de tu ticket ${codigo} y está en camino.`,
+            {
+              idSolicitud: String(idSolicitud),
+              idAsignacion: String(resultado?.idAsignacion ?? ''),
+              codigoTicket: String(resultado?.codigoTicket ?? ''),
+              rolDestino: 'USUARIO',
+              tipoNotificacion: 'SOPORTE_EN_PROCESO',
+            },
+          );
+        }
+
+        const idsOperadores: number[] = await this.soporteRepo.obtenerIdsOperadoresActivos();
+        const operadoresDestino = Array.from(
+          new Set(idsOperadores.filter((id) => id > 0 && id !== idUsuarioSolicitante && id !== Number(idSoporte))),
+        );
+        if (operadoresDestino.length > 0) {
+          await this.notificationService.enviarNotificacion(
+            operadoresDestino,
+            `Atención iniciada - ${codigo}`,
+            `El técnico puso EN PROCESO el ticket ${codigo}.`,
+            {
+              idSolicitud: String(idSolicitud),
+              idAsignacion: String(resultado?.idAsignacion ?? ''),
+              codigoTicket: String(resultado?.codigoTicket ?? ''),
+              rolDestino: 'OPERADOR',
+              tipoNotificacion: 'SOPORTE_EN_PROCESO_OPERADOR',
+            },
+          );
+        }
+      } catch (e: any) {
+        console.warn('Error enviando notificación en ponerEnProceso:', e);
+      }
+    })();
+
     return {
       status: 200,
       success: true,
@@ -354,10 +447,36 @@ export class SoportesController {
     @Req() req: any,
   ) {
     const { latitud, longitud } = this.validarCoordenadas(body);
+    const idSoporte = Number(req.user?.id);
     const datos = await this.soporteRepo.registrarTecnicoEnCamino(
-      idAsignacion, Number(req.user?.id), latitud, longitud,
+      idAsignacion, idSoporte, latitud, longitud,
     );
     if (!datos) throw new BadRequestException('No se encontró una asignación activa tuya para registrar el inicio del viaje.');
+
+    const codigo = datos?.codigo_ticket || `#${datos?.id_solicitud ?? idAsignacion}`;
+    const idUsuarioSolicitante = datos?.id_usuario && !datos?.es_manual ? Number(datos.id_usuario) : 0;
+
+    void (async () => {
+      try {
+        if (idUsuarioSolicitante > 0) {
+          await this.notificationService.enviarNotificacion(
+            idUsuarioSolicitante,
+            `Técnico en camino - ${codigo}`,
+            `El técnico asignado al ticket ${codigo} ya se encuentra en camino.`,
+            {
+              idSolicitud: String(datos?.id_solicitud ?? ''),
+              idAsignacion: String(idAsignacion),
+              codigoTicket: String(datos?.codigo_ticket ?? ''),
+              rolDestino: 'USUARIO',
+              tipoNotificacion: 'TECNICO_EN_CAMINO',
+            },
+          );
+        }
+      } catch (e: any) {
+        console.warn('Error enviando notificación en registrarEnCamino:', e);
+      }
+    })();
+
     return { status: 200, success: true, message: 'Inicio del trayecto registrado.', data: datos };
   }
 
@@ -403,22 +522,48 @@ export class SoportesController {
       body.instruccionesTecnico
     );
 
-    try {
-      await this.notificationService.enviarNotificacion(
-        Number(body.idTecnico),
-        'Soporte reasignado',
-        `Te asignaron el ticket ${resultado?.codigoTicket || `#${idSolicitud}`}. Cambia al modo TÉCNICO para atenderlo.`,
-        {
-          idAsignacion: String(resultado?.idAsignacion ?? ''),
-          idSolicitud: String(idSolicitud),
-          codigoTicket: String(resultado?.codigoTicket ?? ''),
-          rolDestino: 'TECNICO',
-          tipoNotificacion: 'ASIGNACION_TECNICO',
-        },
-      );
-    } catch (error) {
-      console.error('Reasignación completada, pero no se pudo enviar el aviso al técnico:', error);
-    }
+    const idNuevoTecnico = Number(body.idTecnico);
+    const codigo = resultado?.codigoTicket || `#${idSolicitud}`;
+
+    void (async () => {
+      try {
+        if (idNuevoTecnico > 0) {
+          await this.notificationService.enviarNotificacion(
+            idNuevoTecnico,
+            'Soporte reasignado',
+            `Te asignaron el ticket ${codigo}. Cambia al modo TÉCNICO para atenderlo.`,
+            {
+              idAsignacion: String(resultado?.idAsignacion ?? ''),
+              idSolicitud: String(idSolicitud),
+              codigoTicket: String(resultado?.codigoTicket ?? ''),
+              rolDestino: 'TECNICO',
+              tipoNotificacion: 'ASIGNACION_TECNICO',
+            },
+          );
+        }
+
+        const idsOperadores: number[] = await this.soporteRepo.obtenerIdsOperadoresActivos();
+        const operadoresDestino = Array.from(
+          new Set(idsOperadores.filter((id) => id > 0 && id !== idNuevoTecnico && id !== Number(req.user?.id))),
+        );
+        if (operadoresDestino.length > 0) {
+          await this.notificationService.enviarNotificacion(
+            operadoresDestino,
+            'Ticket Reasignado',
+            `El ticket ${codigo} fue reasignado a un nuevo técnico.`,
+            {
+              idAsignacion: String(resultado?.idAsignacion ?? ''),
+              idSolicitud: String(idSolicitud),
+              codigoTicket: String(resultado?.codigoTicket ?? ''),
+              rolDestino: 'OPERADOR',
+              tipoNotificacion: 'REASIGNACION_OPERADOR',
+            },
+          );
+        }
+      } catch (error: any) {
+        console.warn('Reasignación completada, pero falló la notificación en segundo plano:', error);
+      }
+    })();
 
     return {
       status: 200,
@@ -571,5 +716,117 @@ export class SoportesController {
       datos: resultado,
       data: resultado,
     };
+  }
+
+  @Post('reporte-excel/enlace')
+  async generarEnlaceReporteExcel(
+    @Body()
+    body: {
+      rol?: string;
+      fechaInicio?: string;
+      fechaFin?: string;
+      etiquetaFiltro?: string;
+    },
+    @Req() req: any,
+  ) {
+    const idUsuario = Number(req.user?.id);
+    const rolSolicitado = String(body?.rol || '').trim().toUpperCase();
+
+    if (rolSolicitado !== 'OPERADOR' && rolSolicitado !== 'TECNICO') {
+      throw new ForbiddenException('Solo los roles OPERADOR o TECNICO pueden exportar reportes en Excel.');
+    }
+
+    const rolesActivos: string[] = await this.soporteRepo.obtenerRolesDeUsuario(idUsuario);
+    if (!rolesActivos.includes(rolSolicitado)) {
+      throw new ForbiddenException(`No cuentas con el rol activo ${rolSolicitado} para generar este reporte.`);
+    }
+
+    const fechaInicio = body?.fechaInicio?.trim() || undefined;
+    const fechaFin = body?.fechaFin?.trim() || undefined;
+    const etiquetaFiltro = body?.etiquetaFiltro?.trim() || undefined;
+
+    const filas = await this.soporteRepo.obtenerReporteSoportesConcluidos(
+      rolSolicitado,
+      idUsuario,
+      fechaInicio,
+      fechaFin,
+    );
+
+    if (!filas || filas.length === 0) {
+      throw new BadRequestException('No existen soportes concluidos para el filtro de fechas seleccionado.');
+    }
+
+    const hoy = new Date();
+    const yyyymmdd = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, '0')}${String(hoy.getDate()).padStart(2, '0')}`;
+    const filename = `reporte-soportes-${rolSolicitado.toLowerCase()}-${yyyymmdd}.xlsx`;
+
+    const token = this.jwtService.sign(
+      {
+        sub: idUsuario,
+        rol: rolSolicitado,
+        fechaInicio,
+        fechaFin,
+        etiquetaFiltro,
+        filename,
+        tipo: 'excel_download',
+      },
+      { expiresIn: '2m' },
+    );
+
+    return {
+      status: 201,
+      success: true,
+      token,
+      filename,
+      total: filas.length,
+    };
+  }
+
+  @Public()
+  @Get('reporte-excel/descargar')
+  async descargarReporteExcel(@Query('token') token: string, @Res() res: Response) {
+    if (!token) {
+      throw new UnauthorizedException('Token de descarga requerido.');
+    }
+
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(token);
+    } catch {
+      throw new UnauthorizedException('El enlace de descarga ha expirado o es inválido. Vuelve a generar el reporte.');
+    }
+
+    if (payload?.tipo !== 'excel_download' || !payload?.sub) {
+      throw new UnauthorizedException('Token de descarga inválido.');
+    }
+
+    const rol = String(payload.rol || '').toUpperCase();
+    if (rol !== 'OPERADOR' && rol !== 'TECNICO') {
+      throw new ForbiddenException('Rol no autorizado para este reporte.');
+    }
+
+    const idUsuario = Number(payload.sub);
+    const filas = await this.soporteRepo.obtenerReporteSoportesConcluidos(
+      rol,
+      idUsuario,
+      payload.fechaInicio,
+      payload.fechaFin,
+    );
+    const generadoPor = await this.soporteRepo.obtenerNombreUsuarioPorId(idUsuario);
+
+    const buffer = await this.excelReportService.generarReporteSoportesConcluidos(filas, {
+      rol: rol as 'OPERADOR' | 'TECNICO',
+      generadoPor,
+      etiquetaFiltro: payload.etiquetaFiltro,
+      fechaInicio: payload.fechaInicio,
+      fechaFin: payload.fechaFin,
+    });
+
+    const filename = String(payload.filename || `reporte-soportes-${rol.toLowerCase()}.xlsx`).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
   }
 }

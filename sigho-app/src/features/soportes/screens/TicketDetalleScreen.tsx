@@ -19,9 +19,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import { File as ExpoFile, Paths as ExpoPaths } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { theme } from '../../../core/theme/theme';
 import { AppIcon, NombreIcono } from '../../../core/components/AppIcon';
 import { AppAlert } from '../../../core/components/AlertaGlobalModal';
+import { OndaInstitucional } from '../../../core/components/OndaInstitucional';
 import { RolBandeja, TicketSoporte } from '../types/soporte.types';
 import {
     resolicitarSoporte,
@@ -54,9 +57,9 @@ const TIPOS_SOPORTE: Array<{ id: number; icono: NombreIcono; titulo: string }> =
 
 // Niveles de prioridad seleccionables
 const NIVELES_PRIORIDAD = [
-    { valor: 'ALTA', etiqueta: 'Alta', dot: '#e74c3c', color: '#c0392b', bg: '#fdecea' },
-    { valor: 'MEDIA', etiqueta: 'Media', dot: '#e67e22', color: '#d35400', bg: '#fef5e7' },
-    { valor: 'BAJA', etiqueta: 'Baja', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb' },
+    { valor: 'ALTA', etiqueta: 'Alta', dot: '#B8324B', color: '#B8324B', bg: '#FEE2E2', border: '#FECACA' },
+    { valor: 'MEDIA', etiqueta: 'Media', dot: '#e67e22', color: '#d35400', bg: '#fef5e7', border: '#fed7aa' },
+    { valor: 'BAJA', etiqueta: 'Baja', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb', border: '#bfdbfe' },
 ];
 
 const obtenerEstiloEstado = (estado?: string) => {
@@ -75,9 +78,9 @@ const obtenerEstiloEstado = (estado?: string) => {
 
 const obtenerInfoPrioridad = (prioridad?: string) => {
     const p = (prioridad || '').toUpperCase();
-    if (p === 'URGENTE' || p === 'ALTA') return { texto: 'ALTA', dot: '#e74c3c', color: '#c0392b', bg: '#fdecea' };
-    if (p === 'NORMAL' || p === 'MEDIA') return { texto: 'MEDIA', dot: '#e67e22', color: '#d35400', bg: '#fef5e7' };
-    if (p === 'BAJA') return { texto: 'BAJA', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb' };
+    if (p === 'URGENTE' || p === 'ALTA') return { texto: 'ALTA', dot: '#B8324B', color: '#B8324B', bg: '#FEE2E2', border: '#FECACA' };
+    if (p === 'NORMAL' || p === 'MEDIA') return { texto: 'MEDIA', dot: '#e67e22', color: '#d35400', bg: '#fef5e7', border: '#fed7aa' };
+    if (p === 'BAJA') return { texto: 'BAJA', dot: '#3498db', color: '#2980b9', bg: '#ebf5fb', border: '#bfdbfe' };
     return null;
 };
 
@@ -129,6 +132,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
     const [itemsProblema, setItemsProblema] = useState<any[]>([]);
     const [calificacionGuardada, setCalificacionGuardada] = useState<any | null>(null);
     const [calificacionSeleccionada, setCalificacionSeleccionada] = useState<CalificacionTecnico | null>(null);
+    const [comentarioCalificacion, setComentarioCalificacion] = useState('');
     const [cargandoCalificacion, setCargandoCalificacion] = useState(false);
     const [guardandoCalificacion, setGuardandoCalificacion] = useState(false);
 
@@ -175,6 +179,8 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
     const [nombreActaGuardada, setNombreActaGuardada] = useState<string>(ticket.nombre_archivo_acta || '');
     const [tipoMimeActaGuardada, setTipoMimeActaGuardada] = useState<string>(ticket.tipo_mime_acta || '');
     const [modalVerActaVisible, setModalVerActaVisible] = useState<boolean>(false);
+    const [imagenAdjuntaModal, setImagenAdjuntaModal] = useState<{ url: string; nombre: string } | null>(null);
+    const [descargandoArchivo, setDescargandoArchivo] = useState<boolean>(false);
 
     // Detección de teclado para ocultar ondas inferiores
     const [tecladoVisible, setTecladoVisible] = useState(false);
@@ -280,15 +286,24 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
         return () => { activo = false; };
     }, [idReal, rolUsuario, estadoActual]);
 
-    const seleccionarCalificacion = async (calificacion: CalificacionTecnico) => {
+    const seleccionarCalificacion = (calificacion: CalificacionTecnico) => {
         if (calificacionGuardada || guardandoCalificacion) return;
         setCalificacionSeleccionada(calificacion);
+    };
+
+    const enviarCalificacion = async () => {
+        if (calificacionGuardada || guardandoCalificacion || !calificacionSeleccionada) return;
         setGuardandoCalificacion(true);
         try {
-            const guardada = await calificarTecnicoSoporte(idReal, calificacion);
-            setCalificacionGuardada(guardada || { calificacion });
+            const comentarioLimpio = comentarioCalificacion.trim() || null;
+            const guardada = await calificarTecnicoSoporte(idReal, calificacionSeleccionada, comentarioLimpio);
+            setCalificacionGuardada(guardada || { calificacion: calificacionSeleccionada, comentario: comentarioLimpio });
+            AppAlert.alert('¡Gracias por tu calificación!', 'Tu calificación quedó registrada correctamente.');
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'FINALIZADAS',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
-            setCalificacionSeleccionada(null);
             AppAlert.alert('No se pudo calificar', error?.response?.data?.message || 'Intenta nuevamente más tarde.');
         } finally {
             setGuardandoCalificacion(false);
@@ -439,7 +454,10 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
         try {
             await asignarSoporte(Number(idReal), Number(idTecnico), prioridad, instruccionesTecnico.trim() || undefined);
             AppAlert.alert('Éxito', `El ticket ha sido asignado al técnico con prioridad ${prioridad}.`);
-            navigation.goBack();
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'ASIGNADAS',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
             console.error('Error al asignar técnico:', error);
             const msg = error?.response?.data?.message || 'No se pudo asignar el técnico al ticket.';
@@ -466,7 +484,10 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
         try {
             await reasignarSoporteOperador(Number(idReal), Number(idTecnico), justificacionReasignacion.trim(), prioridad, instruccionesTecnico.trim() || undefined);
             AppAlert.alert('Éxito', 'El ticket fue reasignado al nuevo técnico correctamente.');
-            navigation.goBack();
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'ASIGNADAS',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
             console.error('Error al reasignar técnico:', error);
             const msg = error?.response?.data?.message || 'No se pudo reasignar el técnico.';
@@ -483,10 +504,30 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
             setEstadoActual('EN_PROCESO');
             setTimestampInicioLocal(Date.now());
             setBaseSegundosInicio(0);
-            AppAlert.alert('En Proceso', 'Has iniciado la atención del soporte.');
+
+            // Registrar ubicación GPS en segundo plano al iniciar la atención
+            if (ticket.id_asignacion && !ticket.fecha_en_camino) {
+                try {
+                    const coordenadas = await capturarUbicacionActual();
+                    const datos = await registrarTecnicoEnCamino(
+                        Number(ticket.id_asignacion),
+                        coordenadas.latitud,
+                        coordenadas.longitud,
+                    );
+                    setTicket((actual) => ({ ...actual, ...datos, estado: 'EN_PROCESO' }));
+                } catch (errUbicacion: any) {
+                    console.warn('No se pudo registrar la ubicación al iniciar atención:', errUbicacion?.message || errUbicacion);
+                }
+            }
+
+            AppAlert.alert('Atención iniciada', 'Has iniciado la atención del soporte.');
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'EN_PROCESO',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
             console.error('Error al poner en proceso:', error);
-            AppAlert.alert('Error', 'No se pudo cambiar el estado a En Proceso.');
+            AppAlert.alert('Error', 'No se pudo iniciar la atención del soporte.');
         } finally {
             setCargando(false);
         }
@@ -497,11 +538,28 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
         if (permiso.status !== 'granted') {
             throw new Error('Activa el permiso de ubicación para registrar el trayecto.');
         }
-        const ubicacion = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-        return {
-            latitud: ubicacion.coords.latitude,
-            longitud: ubicacion.coords.longitude,
-        };
+        try {
+            const ubicacion = await Promise.race([
+                Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+                new Promise<never>((_, reject) =>
+                    setTimeout(() => reject(new Error('Tiempo de espera agotado al obtener GPS.')), 6000),
+                ),
+            ]);
+            return {
+                latitud: ubicacion.coords.latitude,
+                longitud: ubicacion.coords.longitude,
+            };
+        } catch {
+            // Respaldo rápido en interiores: última ubicación conocida del dispositivo
+            const ultima = await Location.getLastKnownPositionAsync();
+            if (ultima?.coords) {
+                return {
+                    latitud: ultima.coords.latitude,
+                    longitud: ultima.coords.longitude,
+                };
+            }
+            throw new Error('No se pudo obtener la ubicación GPS actual.');
+        }
     };
 
     const handleRegistrarEnCamino = async () => {
@@ -546,6 +604,49 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
         Linking.openURL(url).catch(() => AppAlert.alert('No se pudo abrir el mapa', 'Verifica que el dispositivo tenga una aplicación de mapas disponible.'));
     };
 
+    const descargarArchivoDirecto = async (url?: string | null, nombreArchivo?: string | null) => {
+        if (!url || descargandoArchivo) return;
+        setDescargandoArchivo(true);
+        try {
+            const nombreDesdeUrl = url.split('?')[0].split('/').pop() || 'imagen-soporte.jpg';
+            const nombreBase = (nombreArchivo || nombreDesdeUrl).trim() || 'imagen-soporte.jpg';
+            const nombreLimpio = nombreBase.replace(/[<>:"/\\|?*]+/g, '_');
+
+            if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+                const respuesta = await fetch(url);
+                if (!respuesta.ok) {
+                    throw new Error('No se pudo obtener el archivo desde el servidor.');
+                }
+                const blob = await respuesta.blob();
+                const blobUrl = window.URL.createObjectURL(blob);
+                const enlace = document.createElement('a');
+                enlace.href = blobUrl;
+                enlace.download = nombreLimpio;
+                document.body.appendChild(enlace);
+                enlace.click();
+                document.body.removeChild(enlace);
+                setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+                return;
+            }
+
+            const permiso = await MediaLibrary.requestPermissionsAsync(true);
+            if (!permiso.granted) {
+                AppAlert.alert('Permiso requerido', 'Permite el acceso a la galería para guardar la imagen.');
+                return;
+            }
+
+            const destino = new ExpoFile(ExpoPaths.cache, `${Date.now()}_${nombreLimpio}`);
+            const archivoDescargado = await ExpoFile.downloadFileAsync(url, destino, { idempotent: true });
+            await MediaLibrary.saveToLibraryAsync(archivoDescargado.uri);
+            AppAlert.alert('Descarga completada', 'La imagen se guardó en tu galería.');
+        } catch (error: any) {
+            console.error('Error al descargar archivo:', error);
+            AppAlert.alert('Error al descargar', error?.message || 'No se pudo descargar el archivo.');
+        } finally {
+            setDescargandoArchivo(false);
+        }
+    };
+
     const handleDerivarTecnico = async () => {
         if (!idNuevoTecnico) {
             AppAlert.alert('Atención', 'Debes seleccionar al técnico al que deseas derivar el soporte.');
@@ -563,11 +664,23 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
 
         setGuardandoReasignacion(true);
         try {
+            // Detener y registrar ubicación final si el técnico ya había iniciado atención antes de derivar
+            if (ticket.fecha_en_camino && !ticket.fecha_llegada) {
+                try {
+                    const coordenadas = await capturarUbicacionActual();
+                    await registrarLlegadaTecnico(Number(idAsignacion), coordenadas.latitud, coordenadas.longitud);
+                } catch (errUbicacion: any) {
+                    console.warn('No se pudo registrar ubicación antes de derivar:', errUbicacion?.message || errUbicacion);
+                }
+            }
             await reasignarSoporte(Number(idAsignacion), Number(idNuevoTecnico), motivoDerivacion.trim());
             setModalReasignarVisible(false);
             setMotivoDerivacion('');
             AppAlert.alert('Soporte Derivado', 'El soporte ha sido derivado exitosamente.');
-            navigation.goBack();
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'DERIVADAS',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
             console.error('Error al derivar soporte:', error);
             const msg = error?.response?.data?.message || 'No se pudo derivar el soporte.';
@@ -623,9 +736,21 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
 
         setCargando(true);
         try {
+            // Detener el seguimiento de ubicación del técnico al subir el acta y finalizar
+            if (ticket.fecha_en_camino && !ticket.fecha_llegada) {
+                try {
+                    const coordenadas = await capturarUbicacionActual();
+                    await registrarLlegadaTecnico(Number(idAsignacion), coordenadas.latitud, coordenadas.longitud);
+                } catch (errLlegada: any) {
+                    console.warn('No se pudo registrar la ubicación final al concluir:', errLlegada?.message || errLlegada);
+                }
+            }
             await finalizarSoporte(Number(idAsignacion), archivoActaUri, diagnostico.trim());
             AppAlert.alert('¡Soporte Finalizado!', 'El acta y el registro del soporte se guardaron correctamente.');
-            navigation.goBack();
+            (navigation as any).navigate('Main', {
+                filtroInicial: 'FINALIZADAS',
+                filtroTs: Date.now(),
+            });
         } catch (error: any) {
             console.error('Error al finalizar soporte:', error);
             const msg = error?.response?.data?.message || 'No se pudo finalizar el soporte.';
@@ -688,14 +813,8 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
 
                     <View style={styles.headerSpacerRight} />
                 </View>
-
-                {/* Onda superior curva en la base del header */}
-                <Image
-                    source={require('../../../../assets/ondas-superiores.png')}
-                    style={styles.headerBottomWave}
-                    resizeMode="stretch"
-                />
             </View>
+            <OndaInstitucional posicion="arriba" />
 
             {/* 2. CUERPO CON SCROLL NATURAL Y EVITACIÓN DE TECLADO */}
             <KeyboardAvoidingView
@@ -734,14 +853,24 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                 <View style={styles.summaryRow}>
                                     <View>
                                         <Text style={styles.summaryMiniLabel}>ESTADO ACTUAL</Text>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                                             <View style={[styles.statusBadge, { backgroundColor: estiloEstado.bg, borderColor: estiloEstado.border }]}>
                                                 <Text style={[styles.statusBadgeText, { color: estiloEstado.color }]}>
                                                     {estiloEstado.texto}
                                                 </Text>
                                             </View>
+                                            {rolUsuario === RolBandeja.USUARIO &&
+                                                estadoActual !== 'FINALIZADA' &&
+                                                !ticket.fecha_llegada &&
+                                                (estadoActual === 'EN_PROCESO' || Boolean(ticket.fecha_en_camino)) && (
+                                                    <View style={[styles.statusBadge, { backgroundColor: '#ecfeff', borderColor: '#a5f3fc' }]}>
+                                                        <Text style={[styles.statusBadgeText, { color: '#0e7490' }]}>
+                                                            EN CAMINO
+                                                        </Text>
+                                                    </View>
+                                                )}
                                             {infoPrioridad && (
-                                                <View style={[styles.priorityBadge, { backgroundColor: infoPrioridad.bg, borderColor: infoPrioridad.color }]}>
+                                                <View style={[styles.priorityBadge, { backgroundColor: infoPrioridad.bg, borderColor: infoPrioridad.border }]}>
                                                     <View style={[styles.priorityDot, { backgroundColor: infoPrioridad.dot }]} />
                                                     <Text style={[styles.priorityBadgeText, { color: infoPrioridad.color }]}>
                                                         {infoPrioridad.texto}
@@ -764,7 +893,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                             <View style={styles.summaryBlock2}>
                                 <View style={styles.summaryColCard}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                        <AppIcon name="calendar" size={14} color="#164a96" />
+                                        <AppIcon name="calendar" size={14} color="#173D70" />
                                         <Text style={styles.summaryColLabel}>FECHA</Text>
                                     </View>
                                     <Text style={styles.summaryColValue}>{fechaSolicitud}</Text>
@@ -773,7 +902,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                 {rolUsuario !== RolBandeja.USUARIO && (
                                     <View style={styles.summaryColCard}>
                                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                            <AppIcon name="clock" size={14} color="#164a96" />
+                                            <AppIcon name="clock" size={14} color="#173D70" />
                                             <Text style={styles.summaryColLabel}>{etiquetaTiempoEtapa}</Text>
                                         </View>
                                         <Text style={styles.summaryColValue}>{tiempoEtapaActual}</Text>
@@ -792,7 +921,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                             <View style={styles.locationSection}>
                                 <View style={styles.sectionHeaderRow}>
                                     <View style={styles.sectionIconPill}>
-                                        <AppIcon name="location" size={15} color="#164a96" />
+                                        <AppIcon name="location" size={15} color="#173D70" />
                                     </View>
                                     <Text style={styles.sectionCardTitle}>Ubicación</Text>
                                 </View>
@@ -805,75 +934,75 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                 </View>
                             </View>
 
-                            <View style={styles.travelStatusBox}>
-                                <View style={styles.sectionHeaderRow}>
-                                    <View style={[styles.sectionIconPill, { backgroundColor: '#ecfeff' }]}>
-                                        <AppIcon name="location" size={15} color="#0e7490" />
+                            {rolUsuario === RolBandeja.OPERADOR && (
+                                <View style={styles.travelStatusBox}>
+                                    <View style={styles.sectionHeaderRow}>
+                                        <View style={[styles.sectionIconPill, { backgroundColor: '#ecfeff' }]}>
+                                            <AppIcon name="location" size={15} color="#0e7490" />
+                                        </View>
+                                        <Text style={styles.sectionCardTitle}>Ubicación del técnico</Text>
                                     </View>
-                                    <Text style={styles.sectionCardTitle}>Trayecto del técnico</Text>
-                                </View>
-                                {!ticket.fecha_en_camino ? (
-                                    <Text style={styles.travelHelpText}>El técnico aún no ha marcado que está en camino.</Text>
-                                ) : (
-                                    <>
-                                        <View style={styles.travelStatusPill}>
-                                            <Text style={styles.travelStatusPillText}>
-                                                {ticket.fecha_llegada ? 'LLEGADA REGISTRADA' : 'EN CAMINO'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.travelInfoRow}>
-                                            <Text style={styles.travelInfoLabel}>Salió:</Text>
-                                            <Text style={styles.travelInfoValue}>{formatearFechaHora(ticket.fecha_en_camino)}</Text>
-                                        </View>
-                                        {ticket.latitud_en_camino !== null && ticket.latitud_en_camino !== undefined && ticket.longitud_en_camino !== null && ticket.longitud_en_camino !== undefined && Number.isFinite(Number(ticket.latitud_en_camino)) && Number.isFinite(Number(ticket.longitud_en_camino)) && (
-                                            <TouchableOpacity onPress={() => abrirMapa(ticket.latitud_en_camino, ticket.longitud_en_camino)} activeOpacity={0.75}>
-                                                <Text style={styles.travelMapLink}>
-                                                    Ver ubicación de salida · {Number(ticket.latitud_en_camino).toFixed(5)}, {Number(ticket.longitud_en_camino).toFixed(5)}
+                                    {!ticket.fecha_en_camino ? (
+                                        <Text style={styles.travelHelpText}>El técnico aún no ha iniciado la atención.</Text>
+                                    ) : (
+                                        <>
+                                            <View style={styles.travelStatusPill}>
+                                                <Text style={styles.travelStatusPillText}>
+                                                    {ticket.fecha_llegada || estadoActual === 'FINALIZADA' ? 'FINALIZADO' : 'EN CAMINO'}
                                                 </Text>
-                                            </TouchableOpacity>
-                                        )}
-                                        <View style={styles.travelInfoRow}>
-                                            <Text style={styles.travelInfoLabel}>{ticket.fecha_llegada ? 'Llegó:' : 'Tiempo en camino:'}</Text>
-                                            <Text style={styles.travelInfoValue}>{ticket.fecha_llegada ? formatearFechaHora(ticket.fecha_llegada) : tiempoTrayecto}</Text>
-                                        </View>
-                                        {ticket.fecha_llegada && ticket.latitud_llegada !== null && ticket.latitud_llegada !== undefined && ticket.longitud_llegada !== null && ticket.longitud_llegada !== undefined && Number.isFinite(Number(ticket.latitud_llegada)) && Number.isFinite(Number(ticket.longitud_llegada)) && (
-                                            <TouchableOpacity onPress={() => abrirMapa(ticket.latitud_llegada, ticket.longitud_llegada)} activeOpacity={0.75}>
-                                                <Text style={styles.travelMapLink}>
-                                                    Ver ubicación de llegada · {Number(ticket.latitud_llegada).toFixed(5)}, {Number(ticket.longitud_llegada).toFixed(5)}
-                                                </Text>
-                                            </TouchableOpacity>
-                                        )}
-                                        {ticket.fecha_llegada && (
-                                            <View style={styles.travelInfoRow}>
-                                                <Text style={styles.travelInfoLabel}>Duración del trayecto:</Text>
-                                                <Text style={styles.travelInfoValue}>{tiempoTrayecto}</Text>
                                             </View>
-                                        )}
-                                    </>
+                                            <View style={styles.travelInfoRow}>
+                                                <Text style={styles.travelInfoLabel}>Salió:</Text>
+                                                <Text style={styles.travelInfoValue}>{formatearFechaHora(ticket.fecha_en_camino)}</Text>
+                                            </View>
+                                            {ticket.latitud_en_camino !== null && ticket.latitud_en_camino !== undefined && ticket.longitud_en_camino !== null && ticket.longitud_en_camino !== undefined && Number.isFinite(Number(ticket.latitud_en_camino)) && Number.isFinite(Number(ticket.longitud_en_camino)) && (
+                                                <TouchableOpacity onPress={() => abrirMapa(ticket.latitud_en_camino, ticket.longitud_en_camino)} activeOpacity={0.75}>
+                                                    <Text style={styles.travelMapLink}>
+                                                        Ver ubicación de salida · {Number(ticket.latitud_en_camino).toFixed(5)}, {Number(ticket.longitud_en_camino).toFixed(5)}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            <View style={styles.travelInfoRow}>
+                                                <Text style={styles.travelInfoLabel}>{ticket.fecha_llegada ? 'Finalizó / Llegó:' : 'Tiempo en camino:'}</Text>
+                                                <Text style={styles.travelInfoValue}>{ticket.fecha_llegada ? formatearFechaHora(ticket.fecha_llegada) : tiempoTrayecto}</Text>
+                                            </View>
+                                            {ticket.fecha_llegada && ticket.latitud_llegada !== null && ticket.latitud_llegada !== undefined && ticket.longitud_llegada !== null && ticket.longitud_llegada !== undefined && Number.isFinite(Number(ticket.latitud_llegada)) && Number.isFinite(Number(ticket.longitud_llegada)) && (
+                                                <TouchableOpacity onPress={() => abrirMapa(ticket.latitud_llegada, ticket.longitud_llegada)} activeOpacity={0.75}>
+                                                    <Text style={styles.travelMapLink}>
+                                                        Ver ubicación final · {Number(ticket.latitud_llegada).toFixed(5)}, {Number(ticket.longitud_llegada).toFixed(5)}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            {ticket.fecha_llegada && (
+                                                <View style={styles.travelInfoRow}>
+                                                    <Text style={styles.travelInfoLabel}>Duración del trayecto:</Text>
+                                                    <Text style={styles.travelInfoValue}>{tiempoTrayecto}</Text>
+                                                </View>
+                                            )}
+                                        </>
+                                    )}
+                                </View>
+                            )}
+
+                            {rolUsuario === RolBandeja.USUARIO &&
+                                estadoActual !== 'FINALIZADA' &&
+                                (estadoActual === 'EN_PROCESO' || !!ticket.fecha_en_camino) && (
+                                    <View style={styles.travelStatusBox}>
+                                        <View style={[styles.sectionHeaderRow, { marginBottom: 0 }]}>
+                                            <View style={[styles.sectionIconPill, { backgroundColor: '#ecfeff' }]}>
+                                                <AppIcon name="location" size={15} color="#0e7490" />
+                                            </View>
+                                            <Text style={[styles.sectionCardTitle, { color: '#0e7490' }]}>En camino</Text>
+                                        </View>
+                                    </View>
                                 )}
-                                {puedeRegistrarTrayecto && !ticket.fecha_llegada && (
-                                    <TouchableOpacity
-                                        style={[styles.primaryActionBtn, styles.travelActionButton, !ticket.fecha_en_camino && { backgroundColor: '#0e7490' }]}
-                                        onPress={ticket.fecha_en_camino ? handleRegistrarLlegada : handleRegistrarEnCamino}
-                                        disabled={registrandoTrayecto || cargando}
-                                        activeOpacity={0.82}
-                                    >
-                                        {registrandoTrayecto ? <ActivityIndicator color="#ffffff" /> : (
-                                            <>
-                                                <AppIcon name="location" size={16} color="#ffffff" />
-                                                <Text style={styles.primaryActionBtnText}>{ticket.fecha_en_camino ? 'Llegué a la sede' : 'En camino'}</Text>
-                                            </>
-                                        )}
-                                    </TouchableOpacity>
-                                )}
-                            </View>
                         </View>
 
                         {/* TARJETA 2: PROBLEMAS REPORTADOS Y TÉCNICO */}
                         <View style={styles.card}>
                             <View style={styles.sectionHeaderRow}>
                                 <View style={styles.sectionIconPill}>
-                                    <AppIcon name="wrench" size={15} color="#164a96" />
+                                    <AppIcon name="wrench" size={15} color="#173D70" />
                                 </View>
                                 <Text style={styles.sectionCardTitle}>Problemas Reportados</Text>
                             </View>
@@ -886,14 +1015,23 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                     return (
                                         <View key={index} style={styles.itemBox}>
                                             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                                <AppIcon name={infoTipo.icono} size={15} color="#164a96" />
+                                                <AppIcon name={infoTipo.icono} size={15} color="#173D70" />
                                                 <Text style={styles.itemType}>{infoTipo.nombre}</Text>
                                             </View>
                                             <Text style={styles.itemDesc}>{item.descripcion}</Text>
                                             {index === 0 && (item.adjuntos || []).map((adjunto: any) => {
                                                 const urlImagen = construirUrlArchivo(adjunto.ruta_url);
                                                 return urlImagen ? (
-                                                    <TouchableOpacity key={adjunto.id} onPress={() => Linking.openURL(urlImagen)} style={styles.problemAttachment}>
+                                                    <TouchableOpacity
+                                                        key={adjunto.id}
+                                                        onPress={() =>
+                                                            setImagenAdjuntaModal({
+                                                                url: urlImagen,
+                                                                nombre: adjunto.nombre_archivo || 'imagen-adjunta.jpg',
+                                                            })
+                                                        }
+                                                        style={styles.problemAttachment}
+                                                    >
                                                         <Image source={{ uri: urlImagen }} style={styles.problemAttachmentImage} resizeMode="cover" />
                                                         <Text style={styles.problemAttachmentText}>Ver imagen adjunta</Text>
                                                     </TouchableOpacity>
@@ -927,7 +1065,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                 </View>
                             )}
 
-                            {rolUsuario === RolBandeja.OPERADOR && estadoActual === 'FINALIZADA' && Boolean(ticket.calificacion_usuario) && (
+                            {(rolUsuario === RolBandeja.OPERADOR || rolUsuario === RolBandeja.TECNICO) && estadoActual === 'FINALIZADA' && Boolean(ticket.calificacion_usuario) && (
                                 <View style={styles.operatorRatingBox}>
                                     <Text style={styles.operatorRatingEmoji}>
                                         {ticket.calificacion_usuario === 'MUY_BIEN' ? '😊' : ticket.calificacion_usuario === 'BIEN' ? '😐' : '🙁'}
@@ -937,6 +1075,11 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                         <Text style={styles.operatorRatingValue}>
                                             {ticket.calificacion_usuario === 'MUY_BIEN' ? 'Muy bien' : ticket.calificacion_usuario === 'BIEN' ? 'Bien' : 'Mal'}
                                         </Text>
+                                        {Boolean(ticket.comentario_calificacion_usuario?.trim()) && (
+                                            <Text style={styles.operatorRatingComment}>
+                                                "{ticket.comentario_calificacion_usuario?.trim()}"
+                                            </Text>
+                                        )}
                                     </View>
                                 </View>
                             )}
@@ -1054,6 +1197,13 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                             {calificacionGuardada.calificacion === 'MUY_BIEN' ? '😊' : calificacionGuardada.calificacion === 'BIEN' ? '😐' : '🙁'}
                                         </Text>
                                         <Text style={styles.ratingThanksText}>Gracias por tu opinión. Tu calificación quedó registrada y no se puede cambiar.</Text>
+                                        {Boolean(calificacionGuardada.comentario?.trim()) && (
+                                            <View style={styles.ratingThanksCommentBox}>
+                                                <Text style={styles.ratingThanksCommentText}>
+                                                    "{calificacionGuardada.comentario.trim()}"
+                                                </Text>
+                                            </View>
+                                        )}
                                     </View>
                                 ) : (
                                     <>
@@ -1082,12 +1232,41 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                             })}
                                         </View>
 
-                                        {guardandoCalificacion && (
-                                            <View style={styles.ratingSaving}>
-                                                <ActivityIndicator color="#1d5bbf" />
-                                                <Text style={styles.ratingSavingText}>Guardando calificación...</Text>
-                                            </View>
-                                        )}
+                                        <View style={styles.ratingCommentContainer}>
+                                            <TextInput
+                                                style={styles.ratingCommentInput}
+                                                placeholder="Añade un comentario sobre la atención (opcional)..."
+                                                placeholderTextColor="#94a3b8"
+                                                value={comentarioCalificacion}
+                                                onChangeText={setComentarioCalificacion}
+                                                multiline
+                                                numberOfLines={3}
+                                                maxLength={300}
+                                                editable={!guardandoCalificacion}
+                                            />
+                                            <Text style={styles.ratingCommentCounter}>
+                                                {comentarioCalificacion.length} / 300
+                                            </Text>
+                                        </View>
+
+                                        <TouchableOpacity
+                                            style={[
+                                                styles.ratingSubmitBtn,
+                                                (!calificacionSeleccionada || guardandoCalificacion) && styles.ratingSubmitBtnDisabled,
+                                            ]}
+                                            onPress={enviarCalificacion}
+                                            disabled={!calificacionSeleccionada || guardandoCalificacion}
+                                            activeOpacity={0.8}
+                                        >
+                                            {guardandoCalificacion ? (
+                                                <View style={styles.ratingSavingInline}>
+                                                    <ActivityIndicator color="#ffffff" size="small" />
+                                                    <Text style={styles.ratingSubmitBtnText}>Guardando calificación...</Text>
+                                                </View>
+                                            ) : (
+                                                <Text style={styles.ratingSubmitBtnText}>Enviar calificación</Text>
+                                            )}
+                                        </TouchableOpacity>
                                     </>
                                 )}
                             </View>
@@ -1150,7 +1329,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                                 <AppIcon
                                                     name="user"
                                                     size={15}
-                                                    color={idTecnico === tec.id ? '#164a96' : '#64748b'}
+                                                    color={idTecnico === tec.id ? '#173D70' : '#52647A'}
                                                 />
                                                 <Text
                                                     style={[
@@ -1168,7 +1347,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                 <TouchableOpacity
                                     style={[
                                         styles.primaryActionBtn,
-                                        { backgroundColor: '#164a96', opacity: idTecnico ? 1 : 0.5 },
+                                        { backgroundColor: '#173D70', opacity: idTecnico ? 1 : 0.5 },
                                     ]}
                                     onPress={handleAsignar}
                                     disabled={cargando || !idTecnico}
@@ -1253,7 +1432,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                                 <AppIcon
                                                     name="user"
                                                     size={15}
-                                                    color={idTecnico === tec.id ? '#164a96' : '#64748b'}
+                                                    color={idTecnico === tec.id ? '#173D70' : '#52647A'}
                                                 />
                                                 <Text
                                                     style={[
@@ -1400,7 +1579,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                         ) : (
                                             <>
                                                 <AppIcon name="play" size={16} color="#ffffff" />
-                                                <Text style={styles.primaryActionBtnText}>Poner En Proceso (Iniciar)</Text>
+                                                <Text style={styles.primaryActionBtnText}>Iniciar atención</Text>
                                             </>
                                         )}
                                     </TouchableOpacity>
@@ -1427,13 +1606,13 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                             style={[styles.uploadActaBtn, styles.actaUploadAction, archivoActaUri && { backgroundColor: '#dcfce7', borderColor: '#15803d' }]}
                                             onPress={() => handleSeleccionarActa(false)}
                                         >
-                                            <AppIcon name={archivoActaUri ? 'check' : 'folder'} size={16} color={archivoActaUri ? '#15803d' : '#164a96'} />
+                                            <AppIcon name={archivoActaUri ? 'check' : 'folder'} size={16} color={archivoActaUri ? '#15803d' : '#173D70'} />
                                             <Text style={[styles.uploadActaBtnText, archivoActaUri && { color: '#15803d' }]} numberOfLines={1}>
                                                 {archivoActaUri ? nombreArchivoActa : 'Galería'}
                                             </Text>
                                         </TouchableOpacity>
                                         <TouchableOpacity style={[styles.uploadActaBtn, styles.actaUploadAction]} onPress={() => handleSeleccionarActa(true)}>
-                                            <AppIcon name="camera" size={16} color="#164a96" />
+                                            <AppIcon name="camera" size={16} color="#173D70" />
                                             <Text style={styles.uploadActaBtnText}>Tomar foto</Text>
                                         </TouchableOpacity>
                                     </View>
@@ -1477,16 +1656,8 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                         )}
                     </View>
 
-                    {/* 3. ONDAS INFERIORES DECORATIVAS (OCULTAS CUANDO EL TECLADO ESTÁ ABIERTO) */}
-                    {!tecladoVisible && (
-                        <View style={styles.bottomWavesWrapper} pointerEvents="none">
-                            <Image
-                                source={require('../../../../assets/ondas-inferiores.png')}
-                                style={styles.bottomWavesImg}
-                                resizeMode="stretch"
-                            />
-                        </View>
-                    )}
+                    {/* 3. ONDA AZUL INFERIOR (OCULTA CUANDO EL TECLADO ESTÁ ABIERTO) */}
+                    {!tecladoVisible && <OndaInstitucional posicion="abajo" />}
                 </ScrollView>
             </KeyboardAvoidingView>
 
@@ -1515,7 +1686,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                     <AppIcon
                                         name={tipo.icono}
                                         size={18}
-                                        color={nuevoTipoSoporte === tipo.id ? '#164a96' : '#64748b'}
+                                        color={nuevoTipoSoporte === tipo.id ? '#173D70' : '#52647A'}
                                     />
                                     <Text
                                         style={[
@@ -1592,7 +1763,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                             <AppIcon
                                                 name="user"
                                                 size={15}
-                                                color={idNuevoTecnico === tec.id ? '#164a96' : '#64748b'}
+                                                color={idNuevoTecnico === tec.id ? '#173D70' : '#52647A'}
                                             />
                                             <Text
                                                 style={[
@@ -1659,7 +1830,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                         <View style={styles.historyModalHeader}>
                             <View style={styles.historyModalHeaderLeft}>
                                 <View style={styles.historyHeaderIconBadge}>
-                                    <AppIcon name="users" size={18} color="#164a96" />
+                                    <AppIcon name="users" size={18} color="#173D70" />
                                 </View>
                                 <View style={{ flex: 1 }}>
                                     <Text style={styles.historyModalTitle}>Técnicos involucrados</Text>
@@ -1720,7 +1891,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                                 </View>
                                                 <View style={styles.historyFlowLine}>
                                                     <Text style={styles.historyFlowLabel}>Para:</Text>
-                                                    <Text style={[styles.historyFlowValue, { color: '#164a96' }]}>
+                                                    <Text style={[styles.historyFlowValue, { color: '#173D70' }]}>
                                                         {nombreDestino}
                                                     </Text>
                                                 </View>
@@ -1757,6 +1928,81 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                                                     </Text>
                                                 </View>
                                             </View>
+
+                                            {rolUsuario === RolBandeja.OPERADOR && Boolean(etapa.fecha_en_camino) && (
+                                                <View
+                                                    style={{
+                                                        marginTop: 8,
+                                                        padding: 10,
+                                                        borderRadius: 10,
+                                                        backgroundColor: '#ecfeff',
+                                                        borderWidth: 1,
+                                                        borderColor: '#a5f3fc',
+                                                    }}
+                                                >
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                                            <AppIcon name="location" size={12} color="#0e7490" />
+                                                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#0e7490' }}>
+                                                                UBICACIÓN Y TRAYECTO
+                                                            </Text>
+                                                        </View>
+                                                        {etapa.segundos_en_camino !== null && etapa.segundos_en_camino !== undefined && (
+                                                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#155e75' }}>
+                                                                {formatearSegundos(Number(etapa.segundos_en_camino || 0))}
+                                                            </Text>
+                                                        )}
+                                                    </View>
+
+                                                    <Text style={{ fontSize: 12, color: '#334155' }}>
+                                                        Salió: {formatearFechaHora(etapa.fecha_en_camino)}
+                                                    </Text>
+                                                    {etapa.latitud_en_camino !== null &&
+                                                        etapa.latitud_en_camino !== undefined &&
+                                                        etapa.longitud_en_camino !== null &&
+                                                        etapa.longitud_en_camino !== undefined &&
+                                                        Number.isFinite(Number(etapa.latitud_en_camino)) &&
+                                                        Number.isFinite(Number(etapa.longitud_en_camino)) && (
+                                                            <TouchableOpacity
+                                                                onPress={() => abrirMapa(etapa.latitud_en_camino, etapa.longitud_en_camino)}
+                                                                activeOpacity={0.75}
+                                                                style={{ marginTop: 3 }}
+                                                            >
+                                                                <Text style={styles.travelMapLink}>
+                                                                    Ver ubicación de salida · {Number(etapa.latitud_en_camino).toFixed(5)}, {Number(etapa.longitud_en_camino).toFixed(5)}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        )}
+
+                                                    {etapa.fecha_llegada ? (
+                                                        <>
+                                                            <Text style={{ fontSize: 12, color: '#334155', marginTop: 4 }}>
+                                                                Detenido: {formatearFechaHora(etapa.fecha_llegada)}
+                                                            </Text>
+                                                            {etapa.latitud_llegada !== null &&
+                                                                etapa.latitud_llegada !== undefined &&
+                                                                etapa.longitud_llegada !== null &&
+                                                                etapa.longitud_llegada !== undefined &&
+                                                                Number.isFinite(Number(etapa.latitud_llegada)) &&
+                                                                Number.isFinite(Number(etapa.longitud_llegada)) && (
+                                                                    <TouchableOpacity
+                                                                        onPress={() => abrirMapa(etapa.latitud_llegada, etapa.longitud_llegada)}
+                                                                        activeOpacity={0.75}
+                                                                        style={{ marginTop: 3 }}
+                                                                    >
+                                                                        <Text style={styles.travelMapLink}>
+                                                                            Ver ubicación final · {Number(etapa.latitud_llegada).toFixed(5)}, {Number(etapa.longitud_llegada).toFixed(5)}
+                                                                        </Text>
+                                                                    </TouchableOpacity>
+                                                                )}
+                                                        </>
+                                                    ) : (
+                                                        <Text style={{ fontSize: 11, color: '#0e7490', fontWeight: '700', marginTop: 4 }}>
+                                                            En camino actualmente
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                            )}
 
                                             {etapa.fecha_derivacion && etapa.nombre_destino ? (
                                                 <View style={styles.historyHandoffRow}>
@@ -1813,7 +2059,7 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
                     <View style={[styles.modalContent, { maxWidth: 620 }]}>
                         <Text style={styles.modalTitle}>Acta de Soporte Adjunta</Text>
                         {Boolean(nombreActaGuardada) && (
-                            <Text style={{ textAlign: 'center', color: '#64748b', fontSize: 12, marginBottom: 10 }}>
+                            <Text style={{ textAlign: 'center', color: '#52647A', fontSize: 12, marginBottom: 10 }}>
                                 {nombreActaGuardada}
                             </Text>
                         )}
@@ -1832,20 +2078,81 @@ export const TicketDetalleScreen = ({ route, navigation }: any) => {
 
                         <View style={styles.modalButtons}>
                             <TouchableOpacity
-                                style={[styles.modalBtnCancel, { marginRight: 'auto' }]}
+                                style={[styles.modalBtnCancel, { marginRight: 'auto' }, descargandoArchivo && { opacity: 0.65 }]}
+                                disabled={descargandoArchivo}
                                 onPress={() => {
                                     const url = construirUrlArchivo(rutaActaGuardada || ticket.url_acta);
-                                    if (url) Linking.openURL(url);
+                                    void descargarArchivoDirecto(url, nombreActaGuardada || 'acta-soporte.jpg');
                                 }}
                             >
-                                <Text style={{ color: '#164a96', fontWeight: 'bold', fontSize: 13 }}>
-                                    Abrir / Descargar
-                                </Text>
+                                {descargandoArchivo ? (
+                                    <ActivityIndicator size="small" color="#173D70" />
+                                ) : (
+                                    <Text style={{ color: '#173D70', fontWeight: 'bold', fontSize: 13 }}>
+                                        Descargar
+                                    </Text>
+                                )}
                             </TouchableOpacity>
 
                             <TouchableOpacity
                                 style={styles.modalBtnSubmit}
                                 onPress={() => setModalVerActaVisible(false)}
+                            >
+                                <Text style={styles.modalBtnSubmitText}>Cerrar</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* MODAL INTERNO: VER IMAGEN ADJUNTA DEL PROBLEMA (MISMO ESTILO QUE ACTA) */}
+            <Modal
+                animationType="fade"
+                transparent={true}
+                visible={imagenAdjuntaModal !== null}
+                onRequestClose={() => setImagenAdjuntaModal(null)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalContent, { maxWidth: 620 }]}>
+                        <Text style={styles.modalTitle}>Imagen Adjunta del Problema</Text>
+                        {Boolean(imagenAdjuntaModal?.nombre) && (
+                            <Text style={{ textAlign: 'center', color: '#52647A', fontSize: 12, marginBottom: 10 }}>
+                                {imagenAdjuntaModal?.nombre}
+                            </Text>
+                        )}
+
+                        {imagenAdjuntaModal?.url ? (
+                            <View style={{ alignItems: 'center', marginBottom: 14 }}>
+                                <Image
+                                    source={{ uri: imagenAdjuntaModal.url }}
+                                    style={{ width: '100%', height: 400, borderRadius: 12, backgroundColor: '#f1f5f9' }}
+                                    resizeMode="contain"
+                                />
+                            </View>
+                        ) : (
+                            <Text style={styles.emptyItemsText}>No se pudo cargar la imagen adjunta.</Text>
+                        )}
+
+                        <View style={styles.modalButtons}>
+                            <TouchableOpacity
+                                style={[styles.modalBtnCancel, { marginRight: 'auto' }, descargandoArchivo && { opacity: 0.65 }]}
+                                disabled={descargandoArchivo}
+                                onPress={() => {
+                                    void descargarArchivoDirecto(imagenAdjuntaModal?.url, imagenAdjuntaModal?.nombre);
+                                }}
+                            >
+                                {descargandoArchivo ? (
+                                    <ActivityIndicator size="small" color="#173D70" />
+                                ) : (
+                                    <Text style={{ color: '#173D70', fontWeight: 'bold', fontSize: 13 }}>
+                                        Descargar
+                                    </Text>
+                                )}
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.modalBtnSubmit}
+                                onPress={() => setImagenAdjuntaModal(null)}
                             >
                                 <Text style={styles.modalBtnSubmitText}>Cerrar</Text>
                             </TouchableOpacity>
@@ -1865,8 +2172,8 @@ const styles = StyleSheet.create({
 
     // CABECERA FIJA SUPERIOR
     topHeader: {
-        backgroundColor: '#164a96',
-        paddingBottom: 0,
+        backgroundColor: theme.colors.headerBg,
+        paddingBottom: 6,
         position: 'relative',
     },
     topBarRow: {
@@ -1930,7 +2237,7 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#1d68d8',
+        backgroundColor: '#173D70',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 12,
@@ -1939,7 +2246,7 @@ const styles = StyleSheet.create({
     sectionBannerTitle: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
     },
     sectionBannerSub: {
         fontSize: 12.5,
@@ -1977,13 +2284,13 @@ const styles = StyleSheet.create({
     summaryMiniLabel: {
         fontSize: 11,
         fontWeight: '700',
-        color: '#64748b',
+        color: '#52647A',
         letterSpacing: 0.5,
     },
     summaryValueName: {
         fontSize: 15,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
         marginTop: 3,
     },
     statusBadge: {
@@ -2040,13 +2347,13 @@ const styles = StyleSheet.create({
     summaryColLabel: {
         fontSize: 11,
         fontWeight: '700',
-        color: '#64748b',
+        color: '#52647A',
         letterSpacing: 0.3,
     },
     summaryColValue: {
         fontSize: 14,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
         marginTop: 4,
     },
 
@@ -2066,7 +2373,7 @@ const styles = StyleSheet.create({
         width: 28,
         height: 28,
         borderRadius: 8,
-        backgroundColor: '#eef4ff',
+        backgroundColor: '#EAF1FA',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 8,
@@ -2074,7 +2381,7 @@ const styles = StyleSheet.create({
     sectionCardTitle: {
         fontSize: 15,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
     },
     infoContentBox: {
         backgroundColor: '#f8fafc',
@@ -2090,7 +2397,7 @@ const styles = StyleSheet.create({
     },
     locationSub: {
         fontSize: 12.5,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
     },
     travelStatusBox: {
@@ -2116,7 +2423,7 @@ const styles = StyleSheet.create({
         letterSpacing: 0.3,
     },
     travelHelpText: {
-        color: '#64748b',
+        color: '#52647A',
         fontSize: 12.5,
     },
     travelInfoRow: {
@@ -2132,7 +2439,7 @@ const styles = StyleSheet.create({
     },
     travelInfoValue: {
         flex: 1,
-        color: '#0f294a',
+        color: '#25364D',
         fontSize: 12,
         fontWeight: '700',
         textAlign: 'right',
@@ -2162,7 +2469,7 @@ const styles = StyleSheet.create({
     itemType: {
         fontSize: 13.5,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
         marginLeft: 6,
     },
     itemDesc: {
@@ -2217,6 +2524,13 @@ const styles = StyleSheet.create({
         fontSize: 25,
         marginRight: 10,
     },
+    operatorRatingComment: {
+        fontSize: 12.5,
+        color: '#334155',
+        fontStyle: 'italic',
+        marginTop: 4,
+        lineHeight: 17,
+    },
     operatorRatingTitle: {
         color: '#166534',
         fontSize: 11,
@@ -2257,7 +2571,7 @@ const styles = StyleSheet.create({
         marginBottom: 4,
     },
     instructionsHelperText: {
-        color: '#64748b',
+        color: '#52647A',
         fontSize: 12,
         marginBottom: 14,
     },
@@ -2308,11 +2622,11 @@ const styles = StyleSheet.create({
     historyModalTitle: {
         fontSize: 17,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
     },
     historyModalSubtitle: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 1,
     },
     historyCloseBtn: {
@@ -2342,7 +2656,7 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
     timelineStepCircleActive: {
-        backgroundColor: '#164a96',
+        backgroundColor: '#173D70',
     },
     timelineStepNum: {
         fontSize: 11,
@@ -2392,7 +2706,7 @@ const styles = StyleSheet.create({
     historyStepTag: {
         fontSize: 11,
         fontWeight: '600',
-        color: '#64748b',
+        color: '#52647A',
     },
     historyFlowBox: {
         backgroundColor: '#f8fafc',
@@ -2411,7 +2725,7 @@ const styles = StyleSheet.create({
     historyFlowLabel: {
         fontSize: 11.5,
         fontWeight: '700',
-        color: '#64748b',
+        color: '#52647A',
         width: 34,
     },
     historyFlowValue: {
@@ -2423,7 +2737,7 @@ const styles = StyleSheet.create({
     historyFlowRole: {
         fontSize: 11,
         fontWeight: '500',
-        color: '#64748b',
+        color: '#52647A',
     },
     historyMetricsRow: {
         flexDirection: 'row',
@@ -2452,11 +2766,11 @@ const styles = StyleSheet.create({
     techMetricValue: {
         fontSize: 13.5,
         fontWeight: '800',
-        color: '#0f294a',
+        color: '#25364D',
     },
     historyMetricDate: {
         fontSize: 10.5,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 2,
     },
     historyHandoffRow: {
@@ -2493,7 +2807,7 @@ const styles = StyleSheet.create({
     },
     historyFooterCloseBtn: {
         marginTop: 10,
-        backgroundColor: '#164a96',
+        backgroundColor: '#173D70',
         borderRadius: 10,
         paddingVertical: 11,
         alignItems: 'center',
@@ -2574,11 +2888,11 @@ const styles = StyleSheet.create({
     actionSectionTitle: {
         fontSize: 15,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
         marginBottom: 10,
     },
     ratingSubtitle: {
-        color: '#64748b',
+        color: '#52647A',
         fontSize: 13,
         marginTop: -4,
         marginBottom: 14,
@@ -2646,6 +2960,66 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         textAlign: 'center',
     },
+    ratingThanksCommentBox: {
+        marginTop: 10,
+        backgroundColor: '#ffffff',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#bbf7d0',
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        width: '100%',
+    },
+    ratingThanksCommentText: {
+        color: '#334155',
+        fontSize: 12.5,
+        fontStyle: 'italic',
+        textAlign: 'center',
+        lineHeight: 18,
+    },
+    ratingCommentContainer: {
+        marginTop: 12,
+    },
+    ratingCommentInput: {
+        backgroundColor: '#f8fafc',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        borderRadius: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        minHeight: 74,
+        textAlignVertical: 'top',
+        fontSize: 13.5,
+        color: '#1e293b',
+    },
+    ratingCommentCounter: {
+        fontSize: 11,
+        color: '#94a3b8',
+        textAlign: 'right',
+        marginTop: 4,
+    },
+    ratingSubmitBtn: {
+        marginTop: 10,
+        backgroundColor: '#B8324B',
+        borderRadius: 10,
+        paddingVertical: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    ratingSubmitBtnDisabled: {
+        backgroundColor: '#94a3b8',
+        opacity: 0.7,
+    },
+    ratingSubmitBtnText: {
+        color: '#ffffff',
+        fontSize: 14,
+        fontWeight: '700',
+    },
+    ratingSavingInline: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
     inputMiniLabel: {
         fontSize: 12,
         fontWeight: '600',
@@ -2669,7 +3043,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        backgroundColor: '#164a96',
+        backgroundColor: '#173D70',
         borderRadius: 10,
         paddingVertical: 12,
         paddingHorizontal: 16,
@@ -2685,14 +3059,14 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: 6,
         borderWidth: 1,
-        borderColor: '#164a96',
+        borderColor: '#173D70',
         borderRadius: 10,
         paddingVertical: 10,
         marginTop: 10,
         backgroundColor: 'transparent',
     },
     secondaryActionBtnText: {
-        color: '#164a96',
+        color: '#173D70',
         fontWeight: 'bold',
         fontSize: 13,
     },
@@ -2730,7 +3104,7 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     selectOptionRowActive: {
-        borderColor: '#164a96',
+        borderColor: '#173D70',
         backgroundColor: '#eff6ff',
     },
     selectOptionText: {
@@ -2739,7 +3113,7 @@ const styles = StyleSheet.create({
         marginLeft: 8,
     },
     selectOptionTextActive: {
-        color: '#164a96',
+        color: '#173D70',
         fontWeight: 'bold',
     },
 
@@ -2756,7 +3130,7 @@ const styles = StyleSheet.create({
     timerCardLabel: {
         fontSize: 11,
         fontWeight: '600',
-        color: '#64748b',
+        color: '#52647A',
     },
     timerCardNumber: {
         fontSize: 15,
@@ -2781,7 +3155,7 @@ const styles = StyleSheet.create({
     actaUploadAction: { flex: 1, marginBottom: 12, minWidth: 0 },
     uploadActaBtnText: {
         fontSize: 13,
-        color: '#164a96',
+        color: '#173D70',
         fontWeight: '600',
     },
 
@@ -2801,7 +3175,7 @@ const styles = StyleSheet.create({
     },
     historyMetricLabel: {
         fontSize: 12,
-        color: '#64748b',
+        color: '#52647A',
         fontWeight: '600',
     },
     historyMetricValue: {
@@ -2841,7 +3215,7 @@ const styles = StyleSheet.create({
     modalTitle: {
         fontSize: 17,
         fontWeight: 'bold',
-        color: '#0f294a',
+        color: '#25364D',
         marginBottom: 12,
         textAlign: 'center',
     },
@@ -2861,17 +3235,17 @@ const styles = StyleSheet.create({
         backgroundColor: '#f8fafc',
     },
     miniOptionActive: {
-        borderColor: '#164a96',
+        borderColor: '#173D70',
         backgroundColor: '#eff6ff',
     },
     miniOptionText: {
         fontSize: 11,
-        color: '#64748b',
+        color: '#52647A',
         marginTop: 4,
         textAlign: 'center',
     },
     miniOptionTextActive: {
-        color: '#164a96',
+        color: '#173D70',
         fontWeight: 'bold',
     },
     modalButtons: {
@@ -2886,12 +3260,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 14,
     },
     modalBtnCancelText: {
-        color: '#64748b',
+        color: '#52647A',
         fontWeight: '600',
         fontSize: 14,
     },
     modalBtnSubmit: {
-        backgroundColor: '#164a96',
+        backgroundColor: '#173D70',
         borderRadius: 8,
         paddingVertical: 9,
         paddingHorizontal: 18,

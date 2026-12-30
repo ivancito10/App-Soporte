@@ -1,8 +1,10 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
   ParseIntPipe,
+  Post,
   Query,
   UseFilters,
   UseGuards,
@@ -29,6 +31,18 @@ export class PacientesController {
   // @UseGuards(AuthGuard('jwt')) // Descomentar si el endpoint requiere token JWT (genera 401 si falta)
   async listarPacientesInterno(@Query() queryDto: PaginationPacienteDto) {
     return await this.searchPacientesUseCase.ejecutar(queryDto);
+  }
+
+  // Verificación por lote de estado RENTISTA (Titular A / Beneficiario B)
+  @Post('verificar-rentistas')
+  async verificarRentistas(@Body('idsPersonas') idsPersonas: number[]) {
+    const lista = Array.isArray(idsPersonas) ? idsPersonas : [];
+    const data = await this.pacienteRepo.verificarRentistasPorPersonas(lista);
+    return {
+      status: 200,
+      success: true,
+      data,
+    };
   }
 
   // Detalle por ID (genera 404 si no existe)

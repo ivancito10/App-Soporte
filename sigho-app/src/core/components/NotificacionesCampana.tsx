@@ -5,6 +5,7 @@ import {
     Modal,
     PanResponder,
     Platform,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -30,6 +31,14 @@ const fechaLegible = (valor: string) => {
     const fecha = new Date(valor);
     if (Number.isNaN(fecha.getTime())) return '';
     return fecha.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' });
+};
+
+// Evita que múltiples instancias montadas de NotificacionesCampana en el stack
+// apilen varios toasts idénticos uno encima del otro en Web.
+let ultimoToastIdMostradoGlobal: number | null = null;
+const listenersCerrarAvisoWeb = new Set<() => void>();
+const notificarCierreAvisoWebGlobal = () => {
+    listenersCerrarAvisoWeb.forEach((fn) => fn());
 };
 
 interface TarjetaNotificacionProps {
@@ -145,7 +154,9 @@ export const NotificacionesCampana = ({
             const nuevas = await obtenerNotificaciones();
             if (inicializadoRef.current && Platform.OS === 'web') {
                 const reciente = nuevas.find((item) => !idsPreviosRef.current.has(Number(item.id)) && !item.leida);
-                if (reciente) {
+                if (reciente && Number(reciente.id) !== ultimoToastIdMostradoGlobal) {
+                    ultimoToastIdMostradoGlobal = Number(reciente.id);
+                    notificarCierreAvisoWebGlobal();
                     setAvisoWeb(reciente);
                     if (timerAvisoRef.current) clearTimeout(timerAvisoRef.current);
                     timerAvisoRef.current = setTimeout(() => setAvisoWeb(null), 7000);
@@ -163,9 +174,18 @@ export const NotificacionesCampana = ({
     }, []);
 
     useEffect(() => {
+        const limpiarLocal = () => {
+            if (timerAvisoRef.current) {
+                clearTimeout(timerAvisoRef.current);
+                timerAvisoRef.current = null;
+            }
+            setAvisoWeb(null);
+        };
+        listenersCerrarAvisoWeb.add(limpiarLocal);
         void cargar();
         const intervalo = setInterval(() => void cargar(), 8000);
         return () => {
+            listenersCerrarAvisoWeb.delete(limpiarLocal);
             clearInterval(intervalo);
             if (timerAvisoRef.current) clearTimeout(timerAvisoRef.current);
         };
@@ -210,6 +230,10 @@ export const NotificacionesCampana = ({
         }
     };
 
+    const cerrarAvisoWeb = useCallback(() => {
+        notificarCierreAvisoWebGlobal();
+    }, []);
+
     return (
         <>
             <TouchableOpacity
@@ -228,14 +252,22 @@ export const NotificacionesCampana = ({
             </TouchableOpacity>
 
             {Platform.OS === 'web' && avisoWeb && (
-                <Modal transparent visible animationType="fade" onRequestClose={() => setAvisoWeb(null)}>
-                    <View style={styles.toastOverlay} pointerEvents="box-none">
-                        <TouchableOpacity style={styles.avisoWeb} onPress={() => { setVisible(true); setAvisoWeb(null); }} activeOpacity={0.9}>
+                <Modal transparent visible animationType="fade" onRequestClose={cerrarAvisoWeb}>
+                    <Pressable style={styles.toastOverlay} onPress={cerrarAvisoWeb}>
+                        <TouchableOpacity
+                            style={styles.avisoWeb}
+                            onPress={(e) => {
+                                e?.stopPropagation?.();
+                                cerrarAvisoWeb();
+                                setVisible(true);
+                            }}
+                            activeOpacity={0.9}
+                        >
                             <Text style={styles.avisoTitulo} numberOfLines={1}>{avisoWeb.titulo}</Text>
                             <Text style={styles.avisoMensaje} numberOfLines={2}>{avisoWeb.mensaje}</Text>
                             <Text style={styles.avisoAccion}>Ver notificaciones</Text>
                         </TouchableOpacity>
-                    </View>
+                    </Pressable>
                 </Modal>
             )}
 
@@ -328,7 +360,7 @@ const styles = StyleSheet.create({
         height: 18,
         borderRadius: 9,
         paddingHorizontal: 4,
-        backgroundColor: '#ef4444',
+        backgroundColor: '#B8324B',
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
@@ -356,7 +388,7 @@ const styles = StyleSheet.create({
     modal: { width: '100%', maxWidth: 520, maxHeight: '82%', alignSelf: 'center', borderRadius: 18, backgroundColor: '#ffffff', padding: 18 },
     encabezado: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
     titulo: { color: '#173b70', fontSize: 20, fontWeight: '800' },
-    subtitulo: { color: '#64748b', fontSize: 12, marginTop: 2 },
+    subtitulo: { color: '#52647A', fontSize: 12, marginTop: 2 },
     cerrar: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' },
     cerrarTexto: { color: '#334155', fontSize: 23, lineHeight: 25 },
     leerTodas: { alignSelf: 'flex-end', paddingVertical: 7, paddingHorizontal: 2 },
@@ -369,7 +401,7 @@ const styles = StyleSheet.create({
     itemFila: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
     itemTitulo: { flex: 1, color: '#173b70', fontSize: 14, fontWeight: '800' },
     itemAccionesDerecha: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    puntoNoLeido: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#2563eb' },
+    puntoNoLeido: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#B8324B' },
     itemCerrarBtn: {
         width: 24,
         height: 24,
@@ -381,6 +413,6 @@ const styles = StyleSheet.create({
     itemCerrarTexto: { color: '#475569', fontSize: 12, fontWeight: '800', lineHeight: 14 },
     itemMensaje: { color: '#475569', fontSize: 13, lineHeight: 18, marginTop: 5 },
     itemFecha: { color: '#94a3b8', fontSize: 11, marginTop: 7 },
-    vacio: { color: '#64748b', fontSize: 14, textAlign: 'center', paddingVertical: 30 },
+    vacio: { color: '#52647A', fontSize: 14, textAlign: 'center', paddingVertical: 30 },
     error: { color: '#b91c1c', fontSize: 12, marginTop: 8 },
 });
