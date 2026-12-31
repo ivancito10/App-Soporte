@@ -1,0 +1,191 @@
+erDiagram
+    ADMINISTRACION_PERSONA {
+        integer id PK
+        varchar ci
+        varchar complemento
+        varchar nombres
+        varchar p_apellido
+        varchar s_apellido
+        varchar clave_unica UK
+    }
+
+    ADMINISTRACION_USERS {
+        bigint id PK
+        varchar name
+        varchar email UK
+        varchar password
+        boolean estado
+        integer id_persona FK
+        timestamp last_login_at
+    }
+
+    PLATAFORMA_SEDES {
+        integer id PK
+        varchar ubicacion
+        varchar piso
+        integer id_residencia
+    }
+
+    PLATAFORMA_CONSULTORIO {
+        integer id PK
+        varchar numero_consultorio
+        integer id_sedes FK
+        boolean estado
+    }
+
+    SOPORTE_SOPORTES_USUARIOS_ROLES {
+        bigint id_usuario FK
+        varchar rol_soporte
+        boolean estado
+    }
+
+    SOPORTE_SOPORTE_FCM_TOKENS {
+        integer id PK
+        bigint id_usuario FK
+        varchar token_dispositivo
+        varchar plataforma
+        timestamp created_at
+    }
+
+    SOPORTE_SOPORTE_NOTIFICACIONES {
+        bigint id PK
+        bigint id_usuario FK
+        varchar titulo
+        text mensaje
+        jsonb datos
+        boolean leida
+        timestamptz creado_en
+        timestamptz leida_en
+    }
+
+    SOPORTE_SOPORTE_CONTADORES_DIARIOS {
+        date fecha PK
+        integer ultimo_numero
+    }
+
+    SOPORTE_SOPORTE_TIPOS {
+        integer id PK
+        varchar nombre
+        boolean estado
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    SOPORTE_SOPORTE_TIPO_OPCIONES {
+        bigint id PK
+        integer id_tipo_soporte FK
+        varchar nombre
+        boolean estado
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    SOPORTE_SOPORTE_SOLICITUDES {
+        integer id PK
+        bigint id_usuario FK
+        varchar codigo_ticket
+        varchar piso
+        varchar oficina
+        varchar consultorio
+        varchar estado
+        varchar prioridad
+        boolean es_manual
+        varchar solicitante_manual
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    SOPORTE_SOPORTE_SOLICITUD_ITEMS {
+        integer id PK
+        integer id_solicitud FK
+        integer id_tipo_soporte FK
+        text descripcion
+        timestamp created_at
+    }
+
+    SOPORTE_SOPORTE_SOLICITUD_ADJUNTOS {
+        bigint id PK
+        integer id_solicitud FK
+        varchar nombre_archivo
+        text ruta_url
+        varchar tipo_mime
+        timestamp created_at
+    }
+
+    SOPORTE_SOPORTE_RE_SOLICITUDES {
+        integer id PK
+        integer id_solicitud FK
+        text motivo
+        timestamp fecha
+    }
+
+    SOPORTE_SOPORTE_ASIGNACIONES {
+        integer id PK
+        integer id_solicitud_item FK
+        bigint id_soporte FK
+        bigint id_asignado_por FK
+        timestamp fecha_asignacion
+        timestamp fecha_inicio
+        timestamp fecha_fin
+        varchar estado
+        varchar prioridad
+        text observacion
+        text instrucciones_tecnico
+        timestamp fecha_en_camino
+        double latitud_en_camino
+        double longitud_en_camino
+        timestamp fecha_llegada
+        double latitud_llegada
+        double longitud_llegada
+    }
+
+    SOPORTE_SOPORTE_REASIGNACIONES {
+        integer id PK
+        integer id_asignacion FK
+        bigint id_de_soporte FK
+        bigint id_a_soporte FK
+        text justificacion
+        varchar rol_derivacion
+        timestamp fecha
+    }
+
+    SOPORTE_SOPORTE_ARCHIVOS_ACTAS {
+        integer id PK
+        integer id_asignacion FK
+        varchar nombre_archivo
+        text ruta_url
+        varchar tipo_mime
+        timestamp created_at
+    }
+
+    SOPORTE_SOPORTE_CALIFICACIONES {
+        bigint id PK
+        integer id_solicitud FK
+        integer id_asignacion FK
+        bigint id_usuario FK
+        bigint id_tecnico FK
+        varchar calificacion
+        text comentario
+        timestamptz created_at
+    }
+
+    ADMINISTRACION_PERSONA ||--o| ADMINISTRACION_USERS : "id_persona"
+    PLATAFORMA_SEDES ||--o{ PLATAFORMA_CONSULTORIO : "id_sedes"
+    ADMINISTRACION_USERS ||--o{ SOPORTE_SOPORTES_USUARIOS_ROLES : "id_usuario"
+    ADMINISTRACION_USERS ||--o{ SOPORTE_SOPORTE_FCM_TOKENS : "id_usuario"
+    ADMINISTRACION_USERS ||--o{ SOPORTE_SOPORTE_NOTIFICACIONES : "id_usuario"
+    ADMINISTRACION_USERS ||--o{ SOPORTE_SOPORTE_SOLICITUDES : "id_usuario"
+
+    SOPORTE_SOPORTE_TIPOS ||--o{ SOPORTE_SOPORTE_TIPO_OPCIONES : "id_tipo_soporte"
+    SOPORTE_SOPORTE_TIPOS ||--o{ SOPORTE_SOPORTE_SOLICITUD_ITEMS : "id_tipo_soporte"
+
+    SOPORTE_SOPORTE_SOLICITUDES ||--|{ SOPORTE_SOPORTE_SOLICITUD_ITEMS : "id_solicitud"
+    SOPORTE_SOPORTE_SOLICITUDES ||--o{ SOPORTE_SOPORTE_SOLICITUD_ADJUNTOS : "id_solicitud"
+    SOPORTE_SOPORTE_SOLICITUDES ||--o{ SOPORTE_SOPORTE_RE_SOLICITUDES : "id_solicitud"
+    SOPORTE_SOPORTE_SOLICITUDES ||--o| SOPORTE_SOPORTE_CALIFICACIONES : "id_solicitud"
+
+    SOPORTE_SOPORTE_SOLICITUD_ITEMS ||--o{ SOPORTE_SOPORTE_ASIGNACIONES : "id_solicitud_item"
+    ADMINISTRACION_USERS ||--o{ SOPORTE_SOPORTE_ASIGNACIONES : "id_soporte / id_asignado_por"
+    SOPORTE_SOPORTE_ASIGNACIONES ||--o{ SOPORTE_SOPORTE_REASIGNACIONES : "id_asignacion"
+    SOPORTE_SOPORTE_ASIGNACIONES ||--o{ SOPORTE_SOPORTE_ARCHIVOS_ACTAS : "id_asignacion"
+    SOPORTE_SOPORTE_ASIGNACIONES ||--o| SOPORTE_SOPORTE_CALIFICACIONES : "id_asignacion"

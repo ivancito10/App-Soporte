@@ -1,0 +1,25 @@
+erDiagram
+    USUARIO ||--o{ SOPORTE_SOLICITUD : "registra"
+    USUARIO ||--o{ SOPORTE_ROL_USUARIO : "posee roles"
+    USUARIO ||--o{ SOPORTE_FCM_TOKEN : "vincula dispositivos"
+    USUARIO ||--o{ SOPORTE_NOTIFICACION : "recibe avisos"
+    PERSONA ||--o| USUARIO : "identifica a"
+
+    SEDE ||--o{ CONSULTORIO : "agrupa"
+
+    SOPORTE_SOLICITUD ||--|{ SOPORTE_SOLICITUD_ITEM : "contiene problemas"
+    SOPORTE_SOLICITUD ||--o{ SOPORTE_SOLICITUD_ADJUNTO : "adjunta evidencias"
+    SOPORTE_SOLICITUD ||--o{ SOPORTE_RE_SOLICITUD : "recibe insistencias"
+    SOPORTE_SOLICITUD ||--o| SOPORTE_CALIFICACION : "es evaluada en"
+    SOPORTE_CONTADOR_DIARIO ||..o{ SOPORTE_SOLICITUD : "genera codigo correlativo"
+
+    SOPORTE_TIPO ||--o{ SOPORTE_TIPO_OPCION : "clasifica subopciones"
+    SOPORTE_TIPO ||--o{ SOPORTE_SOLICITUD_ITEM : "categoriza"
+
+    SOPORTE_SOLICITUD_ITEM ||--o{ SOPORTE_ASIGNACION : "se asigna mediante"
+    USUARIO ||--o{ SOPORTE_ASIGNACION : "atiende como tecnico"
+    USUARIO ||--o{ SOPORTE_ASIGNACION : "asigna como operador"
+
+    SOPORTE_ASIGNACION ||--o{ SOPORTE_REASIGNACION : "registra derivaciones"
+    SOPORTE_ASIGNACION ||--o{ SOPORTE_ARCHIVO_ACTA : "respalda con actas"
+    SOPORTE_ASIGNACION ||--o| SOPORTE_CALIFICACION : "recibe calificacion"
